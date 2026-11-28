@@ -83,6 +83,9 @@ class Settings:
             raise ValueError("NUMS_WHISPER_MODEL cannot be empty")
         history_file = os.getenv("NUMS_HISTORY_FILE")
         trace_file = os.getenv("NUMS_TRACE_FILE")
+        for name, value in (("NUMS_HISTORY_FILE", history_file), ("NUMS_TRACE_FILE", trace_file)):
+            if value and not value.strip():
+                raise ValueError(f"{name} must contain a file path")
         if history_file and trace_file and os.path.realpath(
             os.path.expanduser(history_file)
         ) == os.path.realpath(os.path.expanduser(trace_file)):

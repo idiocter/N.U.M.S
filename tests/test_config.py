@@ -2,6 +2,13 @@ import os
 import pytest
 
 
+@pytest.mark.parametrize("name", ["NUMS_HISTORY_FILE", "NUMS_TRACE_FILE"])
+def test_storage_paths_reject_whitespace_only_values(monkeypatch, name):
+    monkeypatch.setenv(name, "   ")
+    with pytest.raises(ValueError, match="must contain a file path"):
+        Settings.from_env()
+
+
 def test_url_rejects_embedded_newline(monkeypatch):
     monkeypatch.setenv("NUMS_OLLAMA_URL", "http://local\nhost:11434")
     with pytest.raises(ValueError, match="embedded whitespace"):
