@@ -39,10 +39,12 @@ class Settings:
     @classmethod
     def from_env(cls) -> "Settings":
         model = os.getenv("NUMS_MODEL", cls.model).strip()
-        url = os.getenv("NUMS_OLLAMA_URL", cls.ollama_url).rstrip("/")
+        url = os.getenv("NUMS_OLLAMA_URL", cls.ollama_url).strip().rstrip("/")
         phrase = os.getenv("NUMS_WAKE_PHRASE", cls.wake_phrase).strip()
         if not model:
             raise ValueError("NUMS_MODEL cannot be empty")
+        if any(character.isspace() or ord(character) < 32 for character in url):
+            raise ValueError("NUMS_OLLAMA_URL must be an HTTP URL without embedded whitespace")
         parsed_url = urlparse(url)
         try:
             valid_port = parsed_url.port is None or 1 <= parsed_url.port <= 65535

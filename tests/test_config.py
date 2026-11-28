@@ -1,6 +1,17 @@
 import os
 import pytest
 
+
+def test_url_rejects_embedded_newline(monkeypatch):
+    monkeypatch.setenv("NUMS_OLLAMA_URL", "http://local\nhost:11434")
+    with pytest.raises(ValueError, match="embedded whitespace"):
+        Settings.from_env()
+
+
+def test_url_trims_surrounding_spaces(monkeypatch):
+    monkeypatch.setenv("NUMS_OLLAMA_URL", "  http://localhost:11434/  ")
+    assert Settings.from_env().ollama_url == "http://localhost:11434"
+
 from nums.config import Settings
 
 
