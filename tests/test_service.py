@@ -11,6 +11,16 @@ def test_service_flushes_logs_without_terminal():
     data = plistlib.loads(service_plist(Settings()))
     assert data["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"
 
+
+def test_service_resolves_paths_from_install_directory(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
+    data = plistlib.loads(service_plist(Settings(
+        history_file="history.json", trace_file="trace.jsonl", whisper_model="voice.bin",
+    )))["EnvironmentVariables"]
+    assert data["NUMS_HISTORY_FILE"] == str(tmp_path / "history.json")
+    assert data["NUMS_TRACE_FILE"] == str(tmp_path / "trace.jsonl")
+    assert data["NUMS_WHISPER_MODEL"] == str(tmp_path / "voice.bin")
+
 from nums.config import Settings
 from nums.service import LABEL, install_service, service_path, service_plist, uninstall_service
 

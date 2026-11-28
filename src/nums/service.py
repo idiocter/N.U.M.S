@@ -33,13 +33,13 @@ def service_plist(settings: Settings) -> bytes:
         "NUMS_WAKE_PHRASE": settings.wake_phrase,
         "NUMS_SESSION_TIMEOUT": str(settings.session_timeout_seconds),
         "NUMS_SLEEP_PHRASES": "|".join(settings.sleep_phrases),
-        "NUMS_WHISPER_MODEL": settings.whisper_model,
+        "NUMS_WHISPER_MODEL": str(Path(settings.whisper_model).expanduser().absolute()),
         "NUMS_CAPTURE_DEVICE": str(settings.capture_device),
     }
     if settings.history_file:
-        environment["NUMS_HISTORY_FILE"] = settings.history_file
+        environment["NUMS_HISTORY_FILE"] = str(Path(settings.history_file).expanduser().absolute())
     if settings.trace_file:
-        environment["NUMS_TRACE_FILE"] = settings.trace_file
+        environment["NUMS_TRACE_FILE"] = str(Path(settings.trace_file).expanduser().absolute())
         environment["NUMS_TRACE_MAX_BYTES"] = str(settings.trace_max_bytes)
     return plistlib.dumps({
         "Label": LABEL,
