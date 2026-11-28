@@ -34,13 +34,18 @@ class TraceStore:
             )
         fd = os.open(
             self.path,
-            os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
+            os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK,
             0o600,
         )
         try:
             if not stat.S_ISREG(os.fstat(fd).st_mode):
                 raise ValueError(f"NUMS trace path is not a regular file: {self.path}")
             fcntl.flock(fd, fcntl.LOCK_EX)
+            size = os.fstat(fd).st_size
+            if size and os.pread(fd, 1, size - 1) != b"\n":
+                raise ValueError(
+                    "NUMS trace ends with an incomplete record; repair it before appending"
+                )
             if os.fstat(fd).st_size + len(data) > self.max_bytes:
                 raise ValueError(
                     f"NUMS trace reached the {self.max_bytes}-byte limit"

@@ -181,6 +181,15 @@ def test_partial_trace_write_rolls_back_record(tmp_path, monkeypatch, failure) -
     ]
 
 
+def test_trace_refuses_to_merge_with_incomplete_previous_record(tmp_path):
+    path = tmp_path / "trace.jsonl"
+    original = b'{"prompt":"unfinished'
+    path.write_bytes(original)
+    with pytest.raises(ValueError, match="incomplete record"):
+        TraceStore(path).append("next", [], "done")
+    assert path.read_bytes() == original
+
+
 def test_concurrent_appends_never_interleave(tmp_path) -> None:
     import threading
 
