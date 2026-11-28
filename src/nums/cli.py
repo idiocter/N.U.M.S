@@ -316,6 +316,8 @@ def main() -> None:
     if args.prompt:
         try:
             response = agent.run(one_shot)
+        except KeyboardInterrupt:
+            raise SystemExit(130) from None
         except OllamaError as exc:
             raise SystemExit(str(exc)) from exc
         print(response)

@@ -613,6 +613,21 @@ def test_one_shot_request_prints_and_speaks_the_response(monkeypatch: pytest.Mon
     assert spoken == ["answer to what time"]
 
 
+def test_one_shot_interrupt_exits_without_traceback(monkeypatch):
+    class FakeAgent:
+        def __init__(self, settings):
+            pass
+
+        def run(self, prompt):
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr("nums.cli.sys.argv", ["nums", "hello"])
+    _patch_startup(monkeypatch, Settings(), FakeAgent)
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 130
+
+
 def test_one_shot_model_failure_exits_with_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class FailingAgent:
         def __init__(self, settings: Settings) -> None:
