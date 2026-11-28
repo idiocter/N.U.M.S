@@ -22,6 +22,7 @@ def service_path() -> Path:
 def service_plist(settings: Settings) -> bytes:
     log = Path.home() / "Library" / "Logs" / "NUMS.log"
     environment = {
+        "PYTHONUNBUFFERED": "1",
         "PATH": os.environ.get("PATH", os.defpath),
         "NUMS_MODEL": settings.model,
         "NUMS_OLLAMA_URL": settings.ollama_url,

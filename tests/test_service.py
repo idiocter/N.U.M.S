@@ -6,6 +6,11 @@ import sys
 
 import pytest
 
+
+def test_service_flushes_logs_without_terminal():
+    data = plistlib.loads(service_plist(Settings()))
+    assert data["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"
+
 from nums.config import Settings
 from nums.service import LABEL, install_service, service_path, service_plist, uninstall_service
 
