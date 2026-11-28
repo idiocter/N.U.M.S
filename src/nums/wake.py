@@ -5,6 +5,7 @@ import os
 import queue
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
@@ -178,7 +179,13 @@ class WakePhraseDetector:
 
 def voice_dependencies(model_path: str) -> tuple[bool, bool]:
     model = Path(model_path).expanduser()
-    return shutil.which("whisper-stream") is not None, model.is_file() and model.stat().st_size >= MIN_VOICE_MODEL_BYTES
+    runtime_ready = shutil.which("whisper-stream") is not None
+    try:
+        details = model.stat()
+        model_ready = stat.S_ISREG(details.st_mode) and details.st_size >= MIN_VOICE_MODEL_BYTES
+    except OSError:
+        model_ready = False
+    return runtime_ready, model_ready
 
 
 def download_voice_model(model_path: str) -> Path:
