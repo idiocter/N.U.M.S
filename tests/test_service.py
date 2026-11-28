@@ -12,6 +12,19 @@ def test_service_flushes_logs_without_terminal():
     assert data["EnvironmentVariables"]["PYTHONUNBUFFERED"] == "1"
 
 
+def test_bootout_launch_failure_restores_previous_config(monkeypatch, tmp_path):
+    path = tmp_path / "nums.plist"
+    previous = service_plist(Settings(model="old"))
+    path.write_bytes(previous)
+    monkeypatch.setattr("nums.service.service_path", lambda: path)
+    def fail(*args, **kwargs):
+        raise OSError("launchctl unavailable")
+    monkeypatch.setattr("nums.service.subprocess.run", fail)
+    with pytest.raises(OSError, match="launchctl unavailable"):
+        install_service(Settings(model="new"))
+    assert path.read_bytes() == previous
+
+
 def test_service_resolves_paths_from_install_directory(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     data = plistlib.loads(service_plist(Settings(

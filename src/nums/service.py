@@ -75,16 +75,19 @@ def install_service(settings: Settings) -> Path:
     previous = path.read_bytes() if path.exists() else None
     _write_plist(path, service_plist(settings))
     domain = f"gui/{os.getuid()}"
-    if previous is not None:
-        subprocess.run(["launchctl", "bootout", domain, str(path)], check=False)
     try:
+        if previous is not None:
+            subprocess.run(["launchctl", "bootout", domain, str(path)], check=False)
         subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=True)
     except (subprocess.CalledProcessError, OSError):
         if previous is None:
             path.unlink(missing_ok=True)
         else:
             _write_plist(path, previous)
-            subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=False)
+            try:
+                subprocess.run(["launchctl", "bootstrap", domain, str(path)], check=False)
+            except OSError:
+                pass  # preserve the original installation error
         raise
     return path
 
