@@ -638,6 +638,26 @@ def test_one_shot_interrupt_exits_without_traceback(monkeypatch):
     assert error.value.code == 130
 
 
+def test_one_shot_preserves_stdout_and_reports_storage_warning(monkeypatch, capsys):
+    class FakeAgent:
+        history_error = "disk full"
+        trace_error = "trace limit reached"
+
+        def __init__(self, settings):
+            pass
+
+        def run(self, prompt):
+            return "done"
+
+    monkeypatch.setattr("nums.cli.sys.argv", ["nums", "hello"])
+    _patch_startup(monkeypatch, Settings(), FakeAgent)
+    main()
+    output = capsys.readouterr()
+    assert output.out == "done\n"
+    assert "History warning: disk full" in output.err
+    assert "Trace warning: trace limit reached" in output.err
+
+
 def test_one_shot_model_failure_exits_with_the_error(monkeypatch: pytest.MonkeyPatch) -> None:
     class FailingAgent:
         def __init__(self, settings: Settings) -> None:

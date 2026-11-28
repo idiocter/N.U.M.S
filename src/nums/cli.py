@@ -322,6 +322,10 @@ def main() -> None:
         except OllamaError as exc:
             raise SystemExit(str(exc)) from exc
         print(response)
+        for label, attribute in (("History", "history_error"), ("Trace", "trace_error")):
+            storage_error = getattr(agent, attribute, None)
+            if storage_error:
+                print(f"{label} warning: {storage_error}", file=sys.stderr)
         if speak:
             _say(response)
         return
