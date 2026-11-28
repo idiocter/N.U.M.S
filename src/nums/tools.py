@@ -317,7 +317,11 @@ TOOL_SCHEMAS = [
 def validate_tool_arguments(name: str, args: Any) -> str | None:
     if not isinstance(args, dict):
         return f"{name} arguments must be a JSON object"
-    schema = next(item for item in TOOL_SCHEMAS if item["function"]["name"] == name)
+    schema = next(
+        (item for item in TOOL_SCHEMAS if item["function"]["name"] == name), None
+    )
+    if schema is None:
+        return f"Unknown tool: {name}"
     parameters = schema["function"]["parameters"]
     missing = set(parameters["required"]) - args.keys()
     unexpected = args.keys() - parameters["properties"].keys()
