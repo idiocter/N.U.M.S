@@ -90,6 +90,15 @@ class Settings:
             os.path.expanduser(history_file)
         ) == os.path.realpath(os.path.expanduser(trace_file)):
             raise ValueError("NUMS_HISTORY_FILE and NUMS_TRACE_FILE must be different files")
+        if history_file and trace_file:
+            try:
+                shared_inode = os.path.samefile(
+                    os.path.expanduser(history_file), os.path.expanduser(trace_file)
+                )
+            except FileNotFoundError:
+                shared_inode = False
+            if shared_inode:
+                raise ValueError("NUMS_HISTORY_FILE and NUMS_TRACE_FILE must be different files")
         return cls(
             model=model,
             ollama_url=url,

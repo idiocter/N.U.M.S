@@ -15,6 +15,17 @@ def test_url_rejects_embedded_newline(monkeypatch):
         Settings.from_env()
 
 
+def test_history_and_trace_reject_hardlinked_files(monkeypatch, tmp_path):
+    history = tmp_path / "history"
+    trace = tmp_path / "trace"
+    history.write_text("[]")
+    os.link(history, trace)
+    monkeypatch.setenv("NUMS_HISTORY_FILE", str(history))
+    monkeypatch.setenv("NUMS_TRACE_FILE", str(trace))
+    with pytest.raises(ValueError, match="must be different files"):
+        Settings.from_env()
+
+
 def test_url_trims_surrounding_spaces(monkeypatch):
     monkeypatch.setenv("NUMS_OLLAMA_URL", "  http://localhost:11434/  ")
     assert Settings.from_env().ollama_url == "http://localhost:11434"
