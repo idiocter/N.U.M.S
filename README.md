@@ -278,6 +278,19 @@ There is no setting that limits which tools NUMS may use.
 
 ## Configuration
 
+Surrounding spaces in the Ollama URL are trimmed; embedded whitespace is
+rejected. History and trace must name different files, including when two
+paths are hard links to the same file.
+
+Login service installation resolves relative model, history, and trace paths
+against the installation directory and flushes log output immediately. Reinstall
+the service after changing those paths.
+
+One-shot requests keep the answer on stdout and send storage warnings to stderr.
+Ctrl+C exits a one-shot request with status 130. If a trace warning says the log
+ends with an incomplete record, preserve a copy and repair the final line before
+appending more traces.
+
 Every setting is an environment variable read at startup; invalid values stop NUMS
 with a message naming the variable.
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Validate embedded whitespace in Ollama URLs, blank storage paths, and hardlinked history/trace collisions.
+- Report unknown tools and malformed argument keys consistently; diagnostic model probes now validate tool arguments.
+- Flush login-service logs immediately, resolve model/history/trace paths when installing, and restore the prior plist after launchctl spawn failures.
+- Clear stale run diagnostics on reset and exit interrupted one-shot requests with status 130.
+- Report one-shot history and trace failures on stderr while preserving the response on stdout.
+- Handle malformed startup HTTP responses and inaccessible Whisper models without raw tracebacks.
+- Refuse trace appends after an incomplete record so later JSONL records are not merged into corrupt data.
+
 - Changed NUMS's tone to a casual, friendly, brief voice.
 - Removed the action modes (`NUMS_ACTION_MODE`) and the loop limits (`NUMS_MAX_STEPS`, `NUMS_MAX_TOOL_CALLS`, `NUMS_REPEAT_TOOL_LIMIT`). Every tool is always available, and a request runs until the model answers; press Ctrl+C to stop one that loops.
 - Kept the wake-word microphone stream open while NUMS thinks and answers. Speech heard while the model works is handled next, speech picked up during NUMS's own spoken reply is ignored, and the stream is no longer restarted after every command.

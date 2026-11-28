@@ -670,6 +670,8 @@ def test_closing_the_listener_stops_the_stream_and_hides_the_shutdown_error() ->
 
     assert stopped.is_set()
     assert listener.drain() == []
+
+
 def test_voice_dependency_probe_handles_inaccessible_model(monkeypatch):
     from nums.wake import voice_dependencies
 
@@ -678,5 +680,3 @@ def test_voice_dependency_probe_handles_inaccessible_model(monkeypatch):
         raise PermissionError("model unavailable")
     monkeypatch.setattr("nums.wake.Path.stat", fail)
     assert voice_dependencies("/private/model.bin") == (True, False)
-
-
