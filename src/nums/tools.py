@@ -317,6 +317,8 @@ TOOL_SCHEMAS = [
 def validate_tool_arguments(name: str, args: Any) -> str | None:
     if not isinstance(args, dict):
         return f"{name} arguments must be a JSON object"
+    if any(not isinstance(key, str) for key in args):
+        return f"{name} argument names must be strings"
     schema = next(
         (item for item in TOOL_SCHEMAS if item["function"]["name"] == name), None
     )

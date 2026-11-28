@@ -13,6 +13,11 @@ from nums.tools import MacTools, TOOL_SCHEMAS, _run, validate_tool_arguments
 
 def test_unknown_tool_validation_returns_diagnostic():
     assert validate_tool_arguments("missing_tool", {}) == "Unknown tool: missing_tool"
+
+
+def test_non_string_argument_keys_do_not_crash_tool_dispatch():
+    result = json.loads(MacTools().execute("system_info", {1: "x", "extra": "y"}))
+    assert result["error"] == "system_info argument names must be strings"
 from nums.mac_ui import (
     ACTIVATE_APP_SCRIPT, ADJUST_CONTROL_SCRIPT, CLICK_ELEMENT_SCRIPT, CLICK_MENU_ITEM_SCRIPT, CLOSE_WINDOW_SCRIPT,
     FOCUS_WINDOW_SCRIPT, INSPECT_APP_SCRIPT, MOVE_WINDOW_SCRIPT, RESIZE_WINDOW_SCRIPT,
