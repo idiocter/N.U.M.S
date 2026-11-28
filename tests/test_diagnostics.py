@@ -59,6 +59,16 @@ def _call(name: str) -> dict:
     return {"function": {"name": name, "arguments": {}}}
 
 
+@pytest.mark.parametrize("arguments", ['{broken', {"unexpected": "x"}, "[]"])
+def test_model_probe_checks_arguments(monkeypatch, arguments):
+    monkeypatch.setattr("nums.diagnostics.OllamaClient", _ProbeClient([
+        {"function": {"name": "system_info", "arguments": arguments}}
+    ]))
+    passed, error = probe_model_tool_call(Settings())
+    assert not passed
+    assert error
+
+
 @pytest.mark.parametrize(
     ("outcome", "expected"),
     [

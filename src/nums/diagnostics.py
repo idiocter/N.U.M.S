@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .config import Settings
 from .ollama import OllamaClient, OllamaError
-from .tools import MacTools, TOOL_SCHEMAS
+from .tools import MacTools, TOOL_SCHEMAS, validate_tool_arguments
 from .wake import voice_dependencies
 from .wake import WhisperStream
 
@@ -28,6 +28,15 @@ def probe_model_tool_call(settings: Settings) -> tuple[bool, str | None]:
     calls = response["message"].get("tool_calls") or []
     if len(calls) != 1 or calls[0].get("function", {}).get("name") != "system_info":
         return False, "model did not choose system_info"
+    arguments = calls[0]["function"].get("arguments")
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return False, "model returned invalid system_info arguments"
+    argument_error = validate_tool_arguments("system_info", arguments)
+    if argument_error:
+        return False, argument_error
     return True, None
 
 
