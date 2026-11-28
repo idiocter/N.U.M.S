@@ -1,7 +1,17 @@
 import subprocess
 from contextlib import nullcontext
+import http.client
 
 import pytest
+
+
+def test_startup_probe_tolerates_malformed_http(monkeypatch):
+    from nums.cli import _ollama_reachable
+
+    def fail(*args, **kwargs):
+        raise http.client.BadStatusLine("broken response")
+    monkeypatch.setattr("nums.cli.urllib.request.urlopen", fail)
+    assert not _ollama_reachable("http://localhost:11434")
 
 from nums.cli import (
     _ollama_reachable, _play_sound, _say, doctor, ensure_ollama_running, main, prepare_voice,

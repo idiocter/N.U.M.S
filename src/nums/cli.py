@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import http.client
 import re
 import shutil
 import subprocess
@@ -96,7 +97,7 @@ def _ollama_reachable(url: str) -> bool:
     try:
         with urllib.request.urlopen(f"{url}/api/version", timeout=1):
             return True
-    except OSError:
+    except (OSError, http.client.HTTPException):
         # URLError, TimeoutError, ConnectionError, and socket errors such as
         # gaierror are all OSError subclasses; a reachability probe must never
         # raise and abort startup.
