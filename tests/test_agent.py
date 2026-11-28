@@ -61,6 +61,18 @@ def test_tool_action_executes_without_confirmation() -> None:
     assert agent.messages[-2]["content"] == '{"written": "/tmp/blocked"}'
 
 
+def test_reset_clears_stale_run_diagnostics():
+    agent = Agent(Settings())
+    agent.client = EmptyClient()
+    agent.run("hello")
+    agent.trace_error = "old trace failure"
+    agent.reset()
+    assert agent.last_run == {
+        "status": "idle", "steps": 0, "tool_calls": 0, "tool_errors": 0
+    }
+    assert agent.trace_error is None
+
+
 def test_empty_model_response_has_a_spoken_fallback() -> None:
     agent = Agent(Settings())
     agent.client = EmptyClient()  # type: ignore[assignment]

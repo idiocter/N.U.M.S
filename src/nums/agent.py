@@ -105,6 +105,8 @@ class Agent:
 
     def reset(self) -> None:
         self.messages = [self.system_message]
+        self.last_run = {"status": "idle", "steps": 0, "tool_calls": 0, "tool_errors": 0}
+        self.trace_error = None
         self._save_history()
 
     def _trim_history(self, prompt: str) -> None:
