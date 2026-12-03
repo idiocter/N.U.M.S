@@ -26,6 +26,18 @@ def dataset(tmp_path):
     return path
 
 
+def test_invalid_later_tool_call_is_a_response_error(tmp_path, monkeypatch):
+    path = dataset(tmp_path)
+    message = {"tool_calls": [
+        {"function": {"name": "system_info", "arguments": {}}},
+        {"function": {"name": "read_file", "arguments": "[]"}},
+    ]}
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"message": message}).encode()))
+    report = evaluate(path, "model", "http://localhost")
+    assert "not a JSON object" in report["cases"][0]["error"]
+
+
 @pytest.mark.parametrize("message", [
     {"role": "user", "content": "hello"}, {"content": 0},
     {"content": "hello", "tool_calls": {}}, {"content": " "}, {},

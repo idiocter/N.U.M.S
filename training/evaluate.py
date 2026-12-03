@@ -262,6 +262,15 @@ def evaluate(
                         raise ValueError("malformed tool calls")
                     if not calls and not (message.get("content") or "").strip():
                         raise ValueError("empty assistant reply")
+                    for call in calls:
+                        candidate = call["function"]
+                        if not isinstance(candidate.get("name"), str) or not candidate["name"].strip():
+                            raise ValueError("tool call needs a nonempty function name")
+                        arguments = candidate.get("arguments")
+                        if isinstance(arguments, str):
+                            arguments = json.loads(arguments)
+                        if not isinstance(arguments, dict):
+                            raise ValueError("tool arguments are not a JSON object")
                     function = calls[0]["function"] if calls else {}
                     actual = function.get("arguments", {})
                     if isinstance(actual, str):
