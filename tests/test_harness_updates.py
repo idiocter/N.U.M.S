@@ -1,5 +1,6 @@
 import json
 import io
+import urllib.error
 import math
 from contextlib import nullcontext
 
@@ -24,6 +25,16 @@ def dataset(tmp_path):
         "tools": [], "expected_tool": "none", "expected_arguments": {},
     }) + "\n")
     return path
+
+
+def test_failed_http_evaluation_closes_response(tmp_path, monkeypatch):
+    body = io.BytesIO(b"not found")
+    def fail(*args, **kwargs):
+        raise urllib.error.HTTPError("http://localhost", 404, "missing", {}, body)
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen", fail)
+    report = evaluate(dataset(tmp_path), "model", "http://localhost")
+    assert report["cases"][0]["error"]
+    assert body.closed
 
 
 def test_invalid_later_tool_call_is_a_response_error(tmp_path, monkeypatch):

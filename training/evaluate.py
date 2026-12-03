@@ -286,6 +286,8 @@ def evaluate(
                 error = f"Invalid model response: {exc}"
                 break
             except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as exc:
+                if isinstance(exc, urllib.error.HTTPError):
+                    exc.close()
                 calls = []
                 function = {}
                 actual = None
