@@ -26,8 +26,14 @@ def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
         raise ValueError("evaluation report must contain cases")
     by_id = {}
     for row in rows:
-        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str) or not row["id"].strip():
             raise ValueError("evaluation case has no valid id")
+        if not isinstance(row.get("expected_tool"), str) or not row["expected_tool"].strip():
+            raise ValueError("evaluation case needs a nonempty expected_tool")
+        if not isinstance(row.get("expected_arguments"), dict):
+            raise ValueError("evaluation case expected_arguments must be an object")
+        if row.get("error") is not None and not isinstance(row["error"], str):
+            raise ValueError("evaluation case error must be a string or null")
         if row["id"] in by_id:
             raise ValueError(f"duplicate evaluation id: {row['id']}")
         if not isinstance(row.get("tool_correct"), bool) or not isinstance(

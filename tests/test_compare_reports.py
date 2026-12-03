@@ -199,7 +199,7 @@ def _report(*cases: dict, **extra) -> dict:
         ({"cases": "nope"}, "must contain cases"),
         (_report({"expected_tool": "t"}), "no valid id"),
         (_report(_case("a", "t", True), _case("a", "t", False)), "duplicate evaluation id: a"),
-        (_report({"id": "a", "tool_correct": "yes", "arguments_correct": True}), "lacks correctness scores"),
+        (_report({**_case("a", "t", True), "tool_correct": "yes"}), "lacks correctness scores"),
         (_report({**_case("a", "t", True), "tool_correct": False}), "correct arguments with the wrong tool"),
         (_report({**_case("a", "t", True), "error": "boom"}), "has an error but is scored correct"),
         (_report(_case("a", "t", True), total=1), "incomplete score summary"),
