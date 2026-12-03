@@ -25,6 +25,11 @@ def dataset(tmp_path):
     return path
 
 
+def test_versioned_report_requires_dataset_identity():
+    with pytest.raises(ValueError, match="requires a dataset digest"):
+        compare({"report_version": 1, "cases": [row()]}, {"cases": [row(correct=True)]})
+
+
 @pytest.mark.parametrize("value", [True, float("nan"), float("inf"), 0.9])
 def test_compare_validates_accuracy_summary(value):
     with pytest.raises(ValueError, match="tool_accuracy"):

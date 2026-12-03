@@ -16,6 +16,8 @@ def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
     if report.get("report_version") not in {None, 1}:
         raise ValueError("unsupported evaluation report version")
     digest = report.get("dataset_digest")
+    if report.get("report_version") == 1 and digest is None:
+        raise ValueError("versioned evaluation report requires a dataset digest")
     if digest is not None and (
         not isinstance(digest, str)
         or len(digest) != 64
