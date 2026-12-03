@@ -27,6 +27,22 @@ def dataset(tmp_path):
     return path
 
 
+@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf")])
+def test_invalid_timeout_is_rejected_before_requests(tmp_path, timeout):
+    with pytest.raises(ValueError, match="positive finite"):
+        evaluate(dataset(tmp_path), "model", "http://localhost", timeout=timeout)
+
+
+def test_configured_timeout_reaches_transport(tmp_path, monkeypatch):
+    seen = []
+    def respond(*args, **kwargs):
+        seen.append(kwargs["timeout"])
+        return io.BytesIO(b'{"message":{"content":"hello"}}')
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen", respond)
+    evaluate(dataset(tmp_path), "model", "http://localhost", timeout=2.5)
+    assert seen == [2.5]
+
+
 def test_failed_http_evaluation_closes_response(tmp_path, monkeypatch):
     body = io.BytesIO(b"not found")
     def fail(*args, **kwargs):

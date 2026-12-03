@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import http.client
 import json
+import math
 import os
 import tempfile
 import urllib.error
@@ -192,8 +193,10 @@ def _resume_cases(
 
 def evaluate(
     data: Path, model: str, url: str, prior: dict[str, Any] | None = None,
-    checkpoint: Path | None = None, retries: int = 0,
+    checkpoint: Path | None = None, retries: int = 0, timeout: float = 180,
 ) -> dict[str, Any]:
+    if not math.isfinite(timeout) or timeout <= 0:
+        raise ValueError("timeout must be a positive finite number")
     if not 0 <= retries <= 3:
         raise ValueError("retries must be between 0 and 3")
     cases: list[dict[str, Any]] = []
@@ -240,7 +243,7 @@ def evaluate(
         )
         for attempt in range(retries + 1):
             try:
-                with urllib.request.urlopen(request, timeout=180) as response:
+                with urllib.request.urlopen(request, timeout=timeout) as response:
                     body = response.read(RESPONSE_MAX_BYTES + 1)
                     if len(body) > RESPONSE_MAX_BYTES:
                         raise ValueError(f"response exceeded the {RESPONSE_MAX_BYTES}-byte limit")
@@ -351,6 +354,7 @@ def main() -> None:
     parser.add_argument("data", type=Path)
     parser.add_argument("--model", required=True)
     parser.add_argument("--url", default="http://127.0.0.1:11434")
+    parser.add_argument("--timeout", type=float, default=180, help="Seconds per model request")
     parser.add_argument("--json-out", type=Path, help="Write a detailed JSON report")
     parser.add_argument(
         "--resume", action="store_true",
@@ -372,6 +376,7 @@ def main() -> None:
         report = evaluate(
             args.data, args.model, args.url, prior=prior,
             checkpoint=args.json_out if args.resume else None, retries=args.retries,
+            timeout=args.timeout,
         )
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc
