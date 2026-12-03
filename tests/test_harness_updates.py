@@ -27,6 +27,17 @@ def dataset(tmp_path):
     return path
 
 
+def test_macro_accuracy_weights_each_tool_equally():
+    from training.evaluate import _build_report
+
+    cases = [row("one", True), row("two", True),
+             {**row("three"), "expected_tool": "read_file"}]
+    report = _build_report("model", cases, "a" * 64)
+    assert report["arguments_accuracy"] == 2 / 3
+    assert report["macro_arguments_accuracy"] == 0.5
+    assert report["per_tool_accuracy"]["read_file"]["arguments_accuracy"] == 0
+
+
 def test_report_summarizes_transport_health(tmp_path, monkeypatch):
     responses = iter([OSError("temporary"), io.BytesIO(b'{"message":{"content":"hello"}}')])
     def respond(*args, **kwargs):

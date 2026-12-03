@@ -153,6 +153,13 @@ def _build_report(
     total = len(cases)
     tool_correct = sum(int(case["tool_correct"]) for case in cases)
     arguments_correct = sum(int(case["arguments_correct"]) for case in cases)
+    tool_metrics = {
+        name: {
+            "tool_accuracy": scores["tool_correct"] / scores["total"],
+            "arguments_accuracy": scores["arguments_correct"] / scores["total"],
+        }
+        for name, scores in sorted(per_tool.items())
+    }
     return {
         "report_version": 1,
         "model": model,
@@ -165,6 +172,11 @@ def _build_report(
         "response_errors": sum(bool(case.get("error")) for case in cases),
         "request_attempts": sum(case.get("attempts", 0) for case in cases),
         "retried_cases": sum(case.get("attempts", 0) > 1 for case in cases),
+        "per_tool_accuracy": tool_metrics,
+        "macro_arguments_accuracy": (
+            sum(scores["arguments_accuracy"] for scores in tool_metrics.values()) / len(tool_metrics)
+            if tool_metrics else 0
+        ),
         "by_expected_tool": dict(sorted(per_tool.items())),
         "cases": cases,
     }
