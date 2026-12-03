@@ -25,6 +25,14 @@ def dataset(tmp_path):
     return path
 
 
+@pytest.mark.parametrize("fingerprint", ["", "bad", "A" * 64, 17])
+def test_compare_refuses_matching_but_invalid_fingerprints(fingerprint):
+    before = {**row(), "case_fingerprint": fingerprint}
+    after = {**row(correct=True), "case_fingerprint": fingerprint}
+    with pytest.raises(ValueError, match="fingerprint is invalid"):
+        compare({"cases": [before]}, {"cases": [after]})
+
+
 @pytest.mark.parametrize("change", [
     {"id": " "}, {"expected_tool": []}, {"expected_arguments": []}, {"error": {}},
 ])

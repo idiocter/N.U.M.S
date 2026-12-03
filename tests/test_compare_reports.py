@@ -226,18 +226,18 @@ def test_malformed_reports_are_rejected(report: dict, message: str) -> None:
         ),
         (_report(_case("a", "t", True)), _report(_case("b", "t", True)), "same held-out case ids"),
         (
-            _report({**_case("a", "t", True), "case_fingerprint": "x"}),
+            _report({**_case("a", "t", True), "case_fingerprint": "a" * 64}),
             _report(_case("a", "t", True)),
             "fingerprint missing for a",
         ),
         (
-            _report({**_case("a", "t", True), "case_fingerprint": "x"}),
+            _report({**_case("a", "t", True), "case_fingerprint": "a" * 64}),
             _report({**_case("a", "t", True), "case_fingerprint": 5}),
             "fingerprint is invalid for a",
         ),
         (
-            _report({**_case("a", "t", True), "case_fingerprint": "x"}),
-            _report({**_case("a", "t", True), "case_fingerprint": "y"}),
+            _report({**_case("a", "t", True), "case_fingerprint": "a" * 64}),
+            _report({**_case("a", "t", True), "case_fingerprint": "b" * 64}),
             "held-out input changed for a",
         ),
     ],

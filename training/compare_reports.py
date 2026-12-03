@@ -34,6 +34,12 @@ def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
             raise ValueError("evaluation case expected_arguments must be an object")
         if row.get("error") is not None and not isinstance(row["error"], str):
             raise ValueError("evaluation case error must be a string or null")
+        fingerprint = row.get("case_fingerprint")
+        if fingerprint is not None and (
+            not isinstance(fingerprint, str) or len(fingerprint) != 64
+            or any(character not in "0123456789abcdef" for character in fingerprint)
+        ):
+            raise ValueError(f"held-out fingerprint is invalid for {row['id']}")
         if row["id"] in by_id:
             raise ValueError(f"duplicate evaluation id: {row['id']}")
         if not isinstance(row.get("tool_correct"), bool) or not isinstance(
