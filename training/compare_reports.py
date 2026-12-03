@@ -10,6 +10,8 @@ from typing import Any
 
 
 def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    if not isinstance(report, dict):
+        raise ValueError("evaluation report must be a JSON object")
     if report.get("report_version") not in {None, 1}:
         raise ValueError("unsupported evaluation report version")
     digest = report.get("dataset_digest")
