@@ -15,7 +15,9 @@ except ModuleNotFoundError:  # direct script execution from the training directo
 
 
 def summarize(source: Path, minimum_per_tool: int = 2) -> dict:
-    examples = load_examples(source)
+    if type(minimum_per_tool) is not int or minimum_per_tool < 1:
+        raise ValueError("minimum_per_tool must be a positive integer")
+    examples = load_examples(source, minimum=1)
     counts = Counter(item["tool"] for item in examples)
     runtime_tools = [schema["function"]["name"] for schema in TOOL_SCHEMAS]
     missing = [name for name in runtime_tools if counts[name] == 0]

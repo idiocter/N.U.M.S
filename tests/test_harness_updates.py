@@ -27,6 +27,22 @@ def dataset(tmp_path):
     return path
 
 
+def test_coverage_can_audit_small_reviewed_batches(tmp_path):
+    from training.coverage import summarize
+
+    path = tmp_path / "reviewed.jsonl"
+    path.write_text(json.dumps({
+        "id": "status", "user": "show system information",
+        "tool": "system_info", "arguments": {},
+    }) + "\n")
+    report = summarize(path)
+    assert report["examples"] == 1
+    assert "system_info" in report["underrepresented"]
+    assert report["missing"]
+    with pytest.raises(ValueError, match="positive integer"):
+        summarize(path, minimum_per_tool=0)
+
+
 def test_comparison_json_keeps_promotion_exit_status(tmp_path, monkeypatch, capsys):
     from training.compare_reports import main
 
