@@ -146,6 +146,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("candidate", type=Path)
+    parser.add_argument("--json", action="store_true", help="Print a machine-readable comparison")
     args = parser.parse_args()
     try:
         eligible, reasons = compare(
@@ -154,6 +155,11 @@ def main() -> None:
         )
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
+    if args.json:
+        print(json.dumps({"eligible": eligible, "reasons": reasons}, indent=2))
+        if not eligible:
+            raise SystemExit(1)
+        return
     if eligible:
         print("Candidate improved held-out accuracy without per-tool regressions.")
         return

@@ -27,6 +27,22 @@ def dataset(tmp_path):
     return path
 
 
+def test_comparison_json_keeps_promotion_exit_status(tmp_path, monkeypatch, capsys):
+    from training.compare_reports import main
+
+    before = tmp_path / "before.json"
+    after = tmp_path / "after.json"
+    before.write_text(json.dumps({"cases": [row()]}))
+    after.write_text(json.dumps({"cases": [row()]}))
+    monkeypatch.setattr("sys.argv", ["compare", str(before), str(after), "--json"])
+    with pytest.raises(SystemExit) as failure:
+        main()
+    assert failure.value.code == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["eligible"] is False
+    assert "full tool and argument accuracy did not improve" in result["reasons"]
+
+
 def test_case_latency_is_measured_with_monotonic_clock(tmp_path, monkeypatch):
     ticks = iter([100, 102.5])
     monkeypatch.setattr("training.evaluate.time.perf_counter", lambda: next(ticks))
