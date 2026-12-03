@@ -27,6 +27,16 @@ def dataset(tmp_path):
     return path
 
 
+def test_case_latency_is_measured_with_monotonic_clock(tmp_path, monkeypatch):
+    ticks = iter([100, 102.5])
+    monkeypatch.setattr("training.evaluate.time.perf_counter", lambda: next(ticks))
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(b'{"message":{"content":"hello"}}'))
+    report = evaluate(dataset(tmp_path), "model", "http://localhost")
+    assert report["cases"][0]["elapsed_seconds"] == 2.5
+    assert report["evaluated_seconds"] == 2.5
+
+
 def test_macro_accuracy_weights_each_tool_equally():
     from training.evaluate import _build_report
 

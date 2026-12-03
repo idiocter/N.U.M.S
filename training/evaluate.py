@@ -9,6 +9,7 @@ import json
 import math
 import os
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import defaultdict
@@ -171,6 +172,7 @@ def _build_report(
         "arguments_accuracy": arguments_correct / total if total else 0,
         "response_errors": sum(bool(case.get("error")) for case in cases),
         "request_attempts": sum(case.get("attempts", 0) for case in cases),
+        "evaluated_seconds": sum(case.get("elapsed_seconds", 0) for case in cases),
         "retried_cases": sum(case.get("attempts", 0) > 1 for case in cases),
         "per_tool_accuracy": tool_metrics,
         "macro_arguments_accuracy": (
@@ -256,6 +258,7 @@ def evaluate(
             data=payload,
             headers={"Content-Type": "application/json"},
         )
+        started = time.perf_counter()
         for attempt in range(retries + 1):
             try:
                 with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -333,6 +336,7 @@ def evaluate(
                 "tool_correct": name_ok,
                 "arguments_correct": args_ok,
                 "attempts": attempt + 1,
+                "elapsed_seconds": time.perf_counter() - started,
                 "error": error,
             }
         )
