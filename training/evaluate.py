@@ -356,6 +356,7 @@ def main() -> None:
     parser.add_argument("--validate-only", action="store_true", help="Check data without contacting Ollama")
     parser.add_argument("--url", default="http://127.0.0.1:11434")
     parser.add_argument("--timeout", type=float, default=180, help="Seconds per model request")
+    parser.add_argument("--min-accuracy", type=float, help="Fail below this full argument accuracy (0 to 1)")
     parser.add_argument("--json-out", type=Path, help="Write a detailed JSON report")
     parser.add_argument(
         "--resume", action="store_true",
@@ -366,6 +367,10 @@ def main() -> None:
         help="Retry each transient Ollama request up to 3 times",
     )
     args = parser.parse_args()
+    if args.min_accuracy is not None and (
+        not math.isfinite(args.min_accuracy) or not 0 <= args.min_accuracy <= 1
+    ):
+        parser.error("--min-accuracy must be between 0 and 1")
     if args.validate_only:
         try:
             inputs = load_cases(args.data)
@@ -400,6 +405,8 @@ def main() -> None:
         f"Tool choice: {report['tool_correct']}/{report['total']}; "
         f"tool and arguments: {report['arguments_correct']}/{report['total']}"
     )
+    if args.min_accuracy is not None and report["arguments_accuracy"] < args.min_accuracy:
+        raise SystemExit(f"Full argument accuracy is below {args.min_accuracy:.1%}")
 
 
 if __name__ == "__main__":

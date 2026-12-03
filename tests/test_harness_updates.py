@@ -27,6 +27,22 @@ def dataset(tmp_path):
     return path
 
 
+def test_accuracy_gate_preserves_failed_report(tmp_path, monkeypatch):
+    from training.evaluate import main
+
+    path = dataset(tmp_path)
+    output = tmp_path / "failed.json"
+    monkeypatch.setattr("sys.argv", [
+        "evaluate", str(path), "--model", "model", "--min-accuracy", "0.8",
+        "--json-out", str(output),
+    ])
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(b'{"message":{"content":" "}}'))
+    with pytest.raises(SystemExit, match="below 80.0%"):
+        main()
+    assert json.loads(output.read_text())["arguments_accuracy"] == 0
+
+
 def test_validate_only_does_not_need_model_or_network(tmp_path, monkeypatch, capsys):
     from training.evaluate import main
 
