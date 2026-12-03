@@ -171,6 +171,8 @@ def _resume_cases(
 ) -> dict[str, dict[str, Any]]:
     if prior is None:
         return {}
+    if not isinstance(prior, dict):
+        raise ValueError("resume report must be a JSON object")
     if prior.get("model") != model:
         raise ValueError("resume report model does not match the requested model")
     if prior.get("dataset_digest") not in {None, dataset_digest}:
@@ -214,6 +216,11 @@ def evaluate(
                 or not isinstance(previous.get("arguments_correct"), bool)
             ):
                 raise ValueError(f"resume label or scores changed for {item['id']}")
+            if previous["arguments_correct"] and not previous["tool_correct"]:
+                raise ValueError(f"resume scores are inconsistent for {item['id']}")
+    for item in inputs:
+        previous = resumed.get(item["id"])
+        if previous is not None and not previous.get("error"):
             cases.append(previous)
             print(f"{item['id']}: resumed")
             if checkpoint:

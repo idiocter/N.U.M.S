@@ -25,6 +25,22 @@ def dataset(tmp_path):
     return path
 
 
+def test_resume_validation_precedes_requests_and_checkpoint_writes(tmp_path, monkeypatch):
+    path = dataset(tmp_path)
+    item = json.loads(path.read_text())
+    second = {**item, "id": "two"}
+    path.write_text(json.dumps(item) + "\n" + json.dumps(second) + "\n")
+    checkpoint = tmp_path / "report.json"
+    checkpoint.write_text("original")
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: pytest.fail("request before validation"))
+    with pytest.raises(ValueError, match="resume label"):
+        evaluate(path, "model", "http://localhost", checkpoint=checkpoint, prior={
+            "model": "model", "cases": [{**row("two"), "expected_arguments": {"bad": "x"}}]
+        })
+    assert checkpoint.read_text() == "original"
+
+
 def test_versioned_report_requires_dataset_identity():
     with pytest.raises(ValueError, match="requires a dataset digest"):
         compare({"report_version": 1, "cases": [row()]}, {"cases": [row(correct=True)]})
