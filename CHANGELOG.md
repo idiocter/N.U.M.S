@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Hardened harness report labels, fingerprints, numeric summaries, dataset identity, and resume preflight checks.
+- Reject blank model answers and malformed tool-call batches during evaluation.
+- Added offline evaluation validation, configurable request timeouts, and an optional full-accuracy exit gate.
+- Added transport health, per-tool and macro accuracy, and timing metrics to evaluation reports.
+- Added JSON comparison output and offline harness validation to CI; coverage now supports small reviewed batches.
+
 - Validate embedded whitespace in Ollama URLs, blank storage paths, and hardlinked history/trace collisions.
 - Report unknown tools and malformed argument keys consistently; diagnostic model probes now validate tool arguments.
 - Flush login-service logs immediately, resolve model/history/trace paths when installing, and restore the prior plist after launchctl spawn failures.

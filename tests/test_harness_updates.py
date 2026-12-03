@@ -1,8 +1,6 @@
 import json
 import io
 import urllib.error
-import math
-from contextlib import nullcontext
 
 import pytest
 

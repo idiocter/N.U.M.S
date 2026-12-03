@@ -2,6 +2,57 @@
 
 NUMS currently uses `qwen2.5:1.5b-instruct` through Ollama. This folder provides a synthetic **starter** dataset, a deterministic train/validation/test split, and a read-only tool-call evaluator. The starter examples are for checking the pipeline; they do not establish that a fine-tuned model is better.
 
+## Check the harness
+
+Run these commands from the repository root. They need no running Ollama:
+
+```bash
+uv run pytest -q
+uv run mypy
+uv run python -m training.coverage training/seed_examples.jsonl --require-complete
+uv run python -m training.build_dataset training/seed_examples.jsonl training/data
+uv run python -m training.evaluate training/data/test.jsonl --validate-only
+```
+
+Validation prints the case count and dataset digest. CI runs the same offline
+coverage, split, and validation checks on its macOS Python matrix.
+Coverage audits accept small reviewed batches too; building a training split
+still requires at least 15 labeled examples.
+
+With Ollama running and the model installed, run an evaluation:
+
+```bash
+uv run python -m training.evaluate training/data/test.jsonl \
+  --model qwen2.5:1.5b-instruct --timeout 180 --retries 1 \
+  --json-out training/runs/baseline.json --resume --min-accuracy 0.8
+```
+
+`--min-accuracy` accepts 0 through 1 and fails the command below that full
+tool-and-argument accuracy; the report is saved first. Choose a threshold for
+your own benchmark. This example threshold does not establish readiness.
+Reports include response error and retry counts, per-case elapsed seconds,
+per-tool accuracy, and macro argument accuracy, which weights every represented
+tool equally. Resuming retains measured results for completed cases; reported
+time is cumulative across those case measurements, not the duration of only
+the latest invocation. Older reports without attempt or timing fields
+contribute zero to those new totals.
+
+For scripts consuming model promotion results:
+
+```bash
+uv run python -m training.compare_reports \
+  training/runs/baseline.json training/runs/candidate.json --json
+```
+
+The JSON contains `eligible` and rejection `reasons`; an ineligible candidate
+still exits with status 1. Malformed reports produce an error. Resume input is
+validated before model requests or checkpoint writes, and blank replies or
+malformed tool calls count as response errors.
+
+These commands check software and first-tool predictions. They do not execute
+model-selected Mac actions, train model weights, or replace a benchmark that
+verifies complete tasks on the device.
+
 The seed set includes varied Mac inspection, waiting, action, coding, and Git
 requests so new tools participate in pipeline tests. These labels remain
 synthetic and must be supplemented with reviewed real-world traces.
