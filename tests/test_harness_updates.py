@@ -27,6 +27,20 @@ def dataset(tmp_path):
     return path
 
 
+def test_report_summarizes_transport_health(tmp_path, monkeypatch):
+    responses = iter([OSError("temporary"), io.BytesIO(b'{"message":{"content":"hello"}}')])
+    def respond(*args, **kwargs):
+        value = next(responses)
+        if isinstance(value, Exception):
+            raise value
+        return value
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen", respond)
+    report = evaluate(dataset(tmp_path), "model", "http://localhost", retries=1)
+    assert report["response_errors"] == 0
+    assert report["request_attempts"] == 2
+    assert report["retried_cases"] == 1
+
+
 def test_accuracy_gate_preserves_failed_report(tmp_path, monkeypatch):
     from training.evaluate import main
 

@@ -162,6 +162,9 @@ def _build_report(
         "arguments_correct": arguments_correct,
         "tool_accuracy": tool_correct / total if total else 0,
         "arguments_accuracy": arguments_correct / total if total else 0,
+        "response_errors": sum(bool(case.get("error")) for case in cases),
+        "request_attempts": sum(case.get("attempts", 0) for case in cases),
+        "retried_cases": sum(case.get("attempts", 0) > 1 for case in cases),
         "by_expected_tool": dict(sorted(per_tool.items())),
         "cases": cases,
     }
