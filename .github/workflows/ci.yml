@@ -26,6 +26,11 @@ jobs:
       - run: uv sync --locked --dev
       - run: uv run pytest -q
       - run: uv run mypy
+      - name: Validate offline model harness
+        run: |
+          uv run python -m training.coverage training/seed_examples.jsonl --minimum-per-tool 2 --require-complete
+          uv run python -m training.build_dataset training/seed_examples.jsonl "${RUNNER_TEMP}/nums-harness"
+          uv run python -m training.evaluate "${RUNNER_TEMP}/nums-harness/test.jsonl" --validate-only
       - run: uv run nums --help
       - run: uv run nums --print-service
       - run: uv build
