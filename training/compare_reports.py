@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -64,7 +65,17 @@ def _cases(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "arguments_correct": sum(row["arguments_correct"] for row in rows),
         }
         for field, value in expected.items():
-            if report[field] != value:
+            if type(report[field]) is not int or report[field] != value:
+                raise ValueError(f"evaluation report {field} does not match its cases")
+    for field, score in (("tool_accuracy", "tool_correct"),
+                         ("arguments_accuracy", "arguments_correct")):
+        if field in report:
+            value = report[field]
+            expected_accuracy = sum(row[score] for row in rows) / len(rows)
+            if (
+                type(value) not in (int, float) or not math.isfinite(value)
+                or not math.isclose(value, expected_accuracy, abs_tol=1e-12)
+            ):
                 raise ValueError(f"evaluation report {field} does not match its cases")
     return by_id
 

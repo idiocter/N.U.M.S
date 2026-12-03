@@ -25,6 +25,12 @@ def dataset(tmp_path):
     return path
 
 
+@pytest.mark.parametrize("value", [True, float("nan"), float("inf"), 0.9])
+def test_compare_validates_accuracy_summary(value):
+    with pytest.raises(ValueError, match="tool_accuracy"):
+        compare({"cases": [row()], "tool_accuracy": value}, {"cases": [row(correct=True)]})
+
+
 @pytest.mark.parametrize("fingerprint", ["", "bad", "A" * 64, 17])
 def test_compare_refuses_matching_but_invalid_fingerprints(fingerprint):
     before = {**row(), "case_fingerprint": fingerprint}
