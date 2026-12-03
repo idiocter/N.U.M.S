@@ -27,6 +27,19 @@ def dataset(tmp_path):
     return path
 
 
+def test_validate_only_does_not_need_model_or_network(tmp_path, monkeypatch, capsys):
+    from training.evaluate import main
+
+    path = dataset(tmp_path)
+    monkeypatch.setattr("sys.argv", ["evaluate", str(path), "--validate-only"])
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: pytest.fail("validation contacted network"))
+    main()
+    output = json.loads(capsys.readouterr().out)
+    assert output["total"] == 1
+    assert len(output["dataset_digest"]) == 64
+
+
 @pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf")])
 def test_invalid_timeout_is_rejected_before_requests(tmp_path, timeout):
     with pytest.raises(ValueError, match="positive finite"):

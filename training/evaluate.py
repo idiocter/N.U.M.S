@@ -352,7 +352,8 @@ def write_report(path: Path, report: dict[str, Any]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
-    parser.add_argument("--model", required=True)
+    parser.add_argument("--model")
+    parser.add_argument("--validate-only", action="store_true", help="Check data without contacting Ollama")
     parser.add_argument("--url", default="http://127.0.0.1:11434")
     parser.add_argument("--timeout", type=float, default=180, help="Seconds per model request")
     parser.add_argument("--json-out", type=Path, help="Write a detailed JSON report")
@@ -365,6 +366,17 @@ def main() -> None:
         help="Retry each transient Ollama request up to 3 times",
     )
     args = parser.parse_args()
+    if args.validate_only:
+        try:
+            inputs = load_cases(args.data)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        if not inputs:
+            parser.error("empty evaluation set")
+        print(json.dumps({"total": len(inputs), "dataset_digest": _dataset_digest(inputs)}, indent=2))
+        return
+    if not args.model:
+        parser.error("--model is required unless --validate-only is used")
     if args.resume and args.json_out is None:
         parser.error("--resume requires --json-out")
     if args.json_out is not None and args.json_out.resolve() == args.data.resolve():
