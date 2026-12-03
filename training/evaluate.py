@@ -247,12 +247,21 @@ def evaluate(
                     result = json.loads(body.decode("utf-8"))
                     if not isinstance(result, dict) or not isinstance(result.get("message"), dict):
                         raise ValueError("missing assistant message")
-                    calls = result["message"].get("tool_calls") or []
+                    message = result["message"]
+                    if message.get("role", "assistant") != "assistant":
+                        raise ValueError("invalid assistant role")
+                    if message.get("content") is not None and not isinstance(message["content"], str):
+                        raise ValueError("invalid assistant content")
+                    calls = message.get("tool_calls")
+                    if calls is None:
+                        calls = []
                     if not isinstance(calls, list) or any(
                         not isinstance(call, dict) or not isinstance(call.get("function"), dict)
                         for call in calls
                     ):
                         raise ValueError("malformed tool calls")
+                    if not calls and not (message.get("content") or "").strip():
+                        raise ValueError("empty assistant reply")
                     function = calls[0]["function"] if calls else {}
                     actual = function.get("arguments", {})
                     if isinstance(actual, str):

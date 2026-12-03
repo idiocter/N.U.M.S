@@ -1,4 +1,5 @@
 import json
+import io
 import math
 from contextlib import nullcontext
 
@@ -23,6 +24,19 @@ def dataset(tmp_path):
         "tools": [], "expected_tool": "none", "expected_arguments": {},
     }) + "\n")
     return path
+
+
+@pytest.mark.parametrize("message", [
+    {"role": "user", "content": "hello"}, {"content": 0},
+    {"content": "hello", "tool_calls": {}}, {"content": " "}, {},
+])
+def test_invalid_no_tool_reply_is_not_scored_correct(tmp_path, monkeypatch, message):
+    path = dataset(tmp_path)
+    monkeypatch.setattr("training.evaluate.urllib.request.urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"message": message}).encode()))
+    report = evaluate(path, "model", "http://localhost")
+    assert report["tool_correct"] == 0
+    assert report["cases"][0]["error"]
 
 
 def test_resume_validation_precedes_requests_and_checkpoint_writes(tmp_path, monkeypatch):
