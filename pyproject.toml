@@ -11,6 +11,7 @@ dev = ["pytest>=8.0", "mypy>=1.10"]
 
 [project.scripts]
 nums = "nums.cli:main"
+nums-harness = "nums.harness:main"
 
 [tool.pytest.ini_options]
 pythonpath = ["src", "."]
