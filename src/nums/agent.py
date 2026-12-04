@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from .config import Settings
 from .history import HistoryStore
@@ -60,14 +60,27 @@ def _working_directory() -> str:
         return "unavailable"
 
 
+class ChatClient(Protocol):
+    def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]: ...
+
+
+class ToolExecutor(Protocol):
+    def execute(self, name: str, args: dict[str, Any]) -> str: ...
+
+
 class Agent:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self, settings: Settings, *, client: ChatClient | None = None,
+        tools: ToolExecutor | None = None,
+        tool_schemas: list[dict[str, Any]] | None = None,
+    ) -> None:
         self.settings = settings
-        self.client = OllamaClient(
+        self.client: ChatClient = client if client is not None else OllamaClient(
             settings.ollama_url, settings.model,
             timeout=settings.ollama_timeout_seconds, keep_alive=settings.keep_alive,
         )
-        self.tools = MacTools()
+        self.tools: ToolExecutor = tools if tools is not None else MacTools()
+        self.tool_schemas = TOOL_SCHEMAS if tool_schemas is None else tool_schemas
         self.history_store = (
             HistoryStore(Path(settings.history_file), max_bytes=settings.max_context_chars * 4)
             if settings.history_file else None
@@ -154,7 +167,7 @@ class Agent:
         try:
             while True:
                 self.last_run["steps"] += 1
-                response = self.client.chat(self.messages, TOOL_SCHEMAS)
+                response = self.client.chat(self.messages, self.tool_schemas)
                 raw_message = response.get("message", {})
                 # Keep only fields NUMS understands; extras such as "thinking"
                 # would otherwise bloat the context and the saved history.

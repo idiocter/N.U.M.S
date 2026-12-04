@@ -81,6 +81,23 @@ def test_empty_model_response_has_a_spoken_fallback() -> None:
     assert agent.messages[-1]["content"] == "I couldn't produce a response."
 
 
+def test_agent_accepts_scoped_runtime_dependencies():
+    class Client:
+        def chat(self, messages, tools):
+            assert tools == []
+            return {"message": {"role": "assistant", "content": "scoped reply"}}
+
+    class Tools:
+        def execute(self, name, args):
+            pytest.fail("no tools were offered")
+
+    client, tools = Client(), Tools()
+    agent = Agent(Settings(), client=client, tools=tools, tool_schemas=[])
+    assert agent.client is client
+    assert agent.tools is tools
+    assert agent.run("hello") == "scoped reply"
+
+
 def test_oversized_prompt_stops_before_model_request() -> None:
     class UnexpectedClient:
         def chat(self, messages, tools):
