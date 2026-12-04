@@ -8,6 +8,20 @@ import pytest
 from nums.ollama import OllamaClient, OllamaError
 
 
+def test_task_generation_options_are_explicit_and_optional(monkeypatch):
+    payloads = []
+    def respond(request, **kwargs):
+        payloads.append(json.loads(request.data))
+        return io.BytesIO(b'{"message":{"role":"assistant","content":"ready"}}')
+    monkeypatch.setattr("nums.ollama.urllib.request.urlopen", respond)
+    OllamaClient("http://localhost", "qwen", temperature=0, think=False).chat([], [])
+    OllamaClient("http://localhost", "qwen").chat([], [])
+    assert payloads[0]["options"] == {"temperature": 0}
+    assert payloads[0]["think"] is False
+    assert "options" not in payloads[1]
+    assert "think" not in payloads[1]
+
+
 def test_http_error_with_unreadable_body_still_reports_status(monkeypatch) -> None:
     class BrokenBody(io.BytesIO):
         def read(self, *args):

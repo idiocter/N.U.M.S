@@ -26,17 +26,24 @@ def _bounded_json(response: Any, max_bytes: int) -> Any:
 
 class OllamaClient:
     def __init__(
-        self, base_url: str, model: str, timeout: int = 180, keep_alive: str | None = None
+        self, base_url: str, model: str, timeout: int = 180, keep_alive: str | None = None,
+        temperature: float | None = None, think: bool | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
         self.keep_alive = keep_alive
+        self.temperature = temperature
+        self.think = think
 
     def chat(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model, "messages": messages, "tools": tools, "stream": False,
         }
+        if self.temperature is not None:
+            body["options"] = {"temperature": self.temperature}
+        if self.think is not None:
+            body["think"] = self.think
         if self.keep_alive is not None:
             # Without this Ollama unloads the model after five idle minutes, and
             # the next spoken request pays the full model load time again.
