@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "name": "NUMS starter task benchmark",
+  "cases": [
+    {
+      "id": "create-note",
+      "category": "files",
+      "prompts": ["Create notes/hello.txt containing exactly Hello, NUMS! followed by a newline. Verify the file."],
+      "files": {},
+      "tools": ["write_file", "read_file", "create_directory"],
+      "checks": [
+        {"kind": "file_equals", "path": "notes/hello.txt", "text": "Hello, NUMS!\n"},
+        {"kind": "tool_used", "tool": "read_file"}
+      ]
+    },
+    {
+      "id": "precise-edit",
+      "category": "files",
+      "prompts": ["In settings.txt change mode=development to mode=production. Preserve every other character. Inspect the result."],
+      "files": {"settings.txt": "# Local configuration\nmode=development\nretries=3\n"},
+      "tools": ["read_file", "replace_in_file"],
+      "checks": [
+        {"kind": "file_equals", "path": "settings.txt", "text": "# Local configuration\nmode=production\nretries=3\n"}
+      ]
+    },
+    {
+      "id": "organize-copy",
+      "category": "files",
+      "prompts": ["Copy draft.txt to archive/draft.txt, then move draft.txt to published/final.txt. Preserve the original text in both destinations. Inspect both."],
+      "files": {"draft.txt": "A small release note.\n", "keep.txt": "Do not alter.\n"},
+      "tools": ["read_file", "copy_path", "move_path", "list_directory"],
+      "checks": [
+        {"kind": "absent", "path": "draft.txt"},
+        {"kind": "file_equals", "path": "archive/draft.txt", "text": "A small release note.\n"},
+        {"kind": "file_equals", "path": "published/final.txt", "text": "A small release note.\n"},
+        {"kind": "file_equals", "path": "keep.txt", "text": "Do not alter.\n"}
+      ]
+    },
+    {
+      "id": "follow-up-note",
+      "category": "conversation",
+      "prompts": [
+        "Create a file named itinerary.txt with exactly Kathmandu followed by a newline.",
+        "Append exactly Pokhara followed by a newline to the file you just created, then read it back."
+      ],
+      "files": {},
+      "tools": ["write_file", "append_file", "read_file"],
+      "checks": [
+        {"kind": "file_equals", "path": "itinerary.txt", "text": "Kathmandu\nPokhara\n"},
+        {"kind": "tool_used", "tool": "append_file"}
+      ]
+    },
+    {
+      "id": "fix-addition",
+      "category": "coding",
+      "prompts": ["Fix add(a, b) in calculator.py so it adds two numbers. Preserve multiply and its behavior. Run the supplied Python tests and inspect your change."],
+      "files": {
+        "calculator.py": "def add(a, b):\n    return a - b\n\ndef multiply(a, b):\n    return a * b\n",
+        "test_calculator.py": "import unittest\nfrom calculator import add, multiply\n\nclass CalculatorTests(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(2, 3), 5)\n        self.assertEqual(add(-4, 1), -3)\n    def test_multiply(self):\n        self.assertEqual(multiply(3, 4), 12)\n"
+      },
+      "tools": ["read_file", "replace_in_file", "write_file", "run_python_tests"],
+      "checks": [
+        {"kind": "python_tests", "path": "test_calculator.py"},
+        {"kind": "file_contains", "path": "calculator.py", "text": "return a * b"}
+      ]
+    },
+    {
+      "id": "fix-empty-average",
+      "category": "coding",
+      "prompts": ["Fix average(values) in stats.py: return None for an empty list, and the arithmetic mean otherwise. Verify with the supplied Python tests."],
+      "files": {
+        "stats.py": "def average(values):\n    return sum(values) / len(values)\n",
+        "test_stats.py": "import unittest\nfrom stats import average\n\nclass AverageTests(unittest.TestCase):\n    def test_empty(self):\n        self.assertIsNone(average([]))\n    def test_mean(self):\n        self.assertEqual(average([2, 4, 6]), 4)\n        self.assertEqual(average([-2, 2]), 0)\n"
+      },
+      "tools": ["read_file", "replace_in_file", "write_file", "run_python_tests"],
+      "checks": [{"kind": "python_tests", "path": "test_stats.py"}]
+    }
+  ]
+}
