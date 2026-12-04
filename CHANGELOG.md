@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Corrected task execution with scoped prompts, deterministic generation, and thinking disabled for harness requests.
+- Added validated test-fixture selectors, source-aware edit recovery, and fresh repair conversations while retaining all attempt transcripts.
+- Prefer installed Qwen 3 for harness CLI runs unless the user selects a model; normal NUMS defaults remain unchanged.
+- Recorded two live Qwen 3 runs verifying all six original starter tasks under unchanged checks and 60-second task budgets.
+
 - Added `nums-harness` for real multi-step tasks with fresh workspaces, scoped file tools, per-task budgets, verification-driven repair, and follow-up conversations.
 - Added six starter tasks covering files, conversation follow-ups, and Python bug fixes, with opt-in real unittest verification.
 - Added private JSON checkpoints and an offline HTML dashboard with verifier details, tool trajectories, replies, and full conversations.

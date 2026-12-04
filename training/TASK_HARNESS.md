@@ -20,7 +20,15 @@ uv run nums-harness run --case follow-up-note
 uv run nums-harness run --allow-code --model qwen3:1.7b
 ```
 
-The default model comes from NUMS settings. `--model` affects this run only.
+The CLI prefers an already installed `qwen3:1.7b` for task execution.
+An explicit `--model` or `NUMS_MODEL` takes priority. If Qwen 3 is not
+installed, the harness uses the configured NUMS model and does not download
+weights. Normal text and voice mode defaults are unchanged. The Python
+`run_suite` API always uses the settings passed by its caller.
+
+Harness model requests use temperature 0 and disable thinking. Task prompts
+are concise and scoped to the offered tools and workspace. These settings and
+the prompt digest are recorded in the report.
 Listing and validation require no Ollama connection. Repeat `--case` to select
 several cases, or use `--category`. Unknown IDs and empty selections fail.
 
@@ -75,6 +83,12 @@ uv run nums-harness run --allow-code --repairs 0
 ```
 
 A failed check becomes a corrective user turn containing verification data.
+Each repair starts a fresh conversation containing the original requests and
+current verification failures, so stale completion claims do not crowd out
+the corrective action. Previous attempt conversations remain in the report;
+model and tool budgets are shared across attempts. Failed exact replacements
+in short files include the observed source and guidance to write the complete
+corrected source when that tool is available.
 The agent must actually change the files or satisfy the check before passing.
 Claiming success is insufficient. Tools that return errors do not satisfy a
 `tool_used` check.
@@ -134,8 +148,12 @@ normalized fixture paths are rejected.
 Supported file tools: `read_file`, `read_lines`, `write_file`,
 `replace_in_file`, `append_file`, `create_directory`, `list_directory`,
 `find_files`, `search_files`, `path_info`, `hash_file`, `copy_path`,
-and `move_path`. The extra `run_python_tests` tool takes no arguments and
-runs the task's original Python test fixtures.
+and `move_path`. The extra `run_python_tests` tool accepts no arguments
+to run all original fixtures, `{"path":"test_example.py"}`, or
+`{"test_files":["test_example.py"]}` to select original test fixtures.
+Unknown paths, conflicting selectors, and workspace escapes are rejected.
+Final verification always runs every declared check, regardless of which
+tests the model selects during execution.
 
 | Check kind | Required fields | Meaning |
 | --- | --- | --- |
@@ -162,6 +180,9 @@ Comparison requires completed runs with the same suite digest, case IDs,
 budgets, and Python-execution policy. It uses case results rather than summary
 counts. A candidate is eligible only when at least one task improves and no
 previously passing task regresses; JSON output lists both sets.
+The comparison also lists changes to prompt digest or model generation
+options under `protocol_changes`. Treat those as changes to the execution
+protocol when interpreting improvements.
 
 The reports record model name, agent prompt digest, Python version, suite
 digest, task budgets, action history, verification, and timing. Check those

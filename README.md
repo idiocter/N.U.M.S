@@ -360,6 +360,12 @@ back to the agent for repair. Model steps, tool calls, elapsed time, and repair
 attempts share one budget per task. Adjust them with `--steps`, `--tools`,
 `--seconds`, and `--repairs`; use `--repairs 0` to measure first-attempt results.
 
+The harness prefers an installed `qwen3:1.7b`; `--model` or `NUMS_MODEL`
+overrides that choice. It uses temperature 0, thinking disabled, focused task
+instructions, and fresh repair contexts. Two live Qwen 3 runs verified all six
+starter tasks after these fixes. These are small synthetic task results, not
+a guarantee for arbitrary requests.
+
 Python verification requires `--allow-code` because it executes fixture and
 model-edited Python with your user permissions. Workspace restrictions on file
 tools are not an OS sandbox for Python. Use trusted suites and review generated

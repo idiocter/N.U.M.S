@@ -1,5 +1,52 @@
 # First live task benchmark: 2026-12-04
 
+## Follow-up: corrected execution protocol
+
+After diagnosing the failures below, the harness was updated with a concise
+task prompt, temperature 0, thinking disabled, validated test-path selectors,
+source-aware recovery after failed exact edits, and fresh repair contexts.
+Verification rules, suite digest, fixtures, task prompts, and budgets were
+unchanged.
+
+| Model / run | Verified tasks | Measured case time |
+| --- | --- | --- |
+| qwen3:1.7b, corrected run | **6/6** | 17.7 seconds |
+| qwen3:1.7b, repeat through default CLI selection | **6/6** | 14.0 seconds |
+| qwen2.5:1.5b-instruct, corrected run | **3/6** | 25.8 seconds |
+
+The Qwen 3 comparison against its original 3/6 run has no task regressions.
+It reports the changed prompt digest and generation options explicitly.
+This improvement measures the combined execution-protocol changes; it is not
+a pure model-weights comparison. Neither model's weights were trained or changed.
+The Qwen 2.5 model still failed read-back and both coding tasks, so it remains
+an unreliable choice for this suite. The harness CLI now prefers already
+installed Qwen 3 unless an explicit model option or environment setting takes
+priority. Normal text and voice defaults are unchanged.
+
+The root causes were concrete:
+
+- General Mac instructions distracted the small models from a narrow workspace task.
+- Qwen 3 thinking consumed the time budget on simple code edits.
+- The old no-argument test tool rejected natural path selectors and trapped
+  otherwise correct code in repeated validation errors.
+- Exact edits failed when a model flattened source newlines; recovery now
+  shows the observed file and guides a full-source edit.
+- Repair history retained stale success claims; fresh repair contexts now
+  retain the original requests and observed failures while all attempts are
+  preserved separately in the report.
+
+Additional local evidence:
+
+- `training/runs/tasks-dec04-source-aware-qwen3/report.json`
+- `training/runs/tasks-dec04-effective-default/report.json`
+- `training/runs/tasks-dec04-final-qwen25/report.json`
+
+All three directories also contain an `index.html` dashboard. Two passing
+runs on six synthetic tasks establish a useful regression check, not broad
+real-world reliability.
+
+## Original execution protocol
+
 The task harness executed real file operations and Python unittest verification
 against both locally installed models. These six fixed synthetic tasks are
 a starter benchmark, not evidence of general Mac or coding reliability.
