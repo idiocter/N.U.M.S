@@ -33,4 +33,6 @@ jobs:
           uv run python -m training.evaluate "${RUNNER_TEMP}/nums-harness/test.jsonl" --validate-only
       - run: uv run nums --help
       - run: uv run nums --print-service
+      - run: uv run nums-harness --help
+      - run: uv run nums-harness validate
       - run: uv build

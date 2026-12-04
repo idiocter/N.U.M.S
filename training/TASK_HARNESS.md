@@ -1,0 +1,167 @@
+# NUMS task harness
+
+The task harness executes real tool calls through NUMS's existing agent loop,
+checks outcomes, and gives failed verification back to the agent for bounded
+repair. It complements the first-tool prediction evaluator in `evaluate.py`.
+No weights are trained by this runner.
+
+## Start a run
+
+From the repository root, with Ollama running and your model installed:
+
+```bash
+uv run nums-harness list
+uv run nums-harness validate
+uv run nums-harness run --category files
+uv run nums-harness run --case follow-up-note
+uv run nums-harness run --allow-code --model qwen3:1.7b
+```
+
+The default model comes from NUMS settings. `--model` affects this run only.
+Listing and validation require no Ollama connection. Repeat `--case` to select
+several cases, or use `--category`. Unknown IDs and empty selections fail.
+
+Run artifacts are saved under `training/runs/tasks-<UTC timestamp>/` by default.
+`--out /absolute/path/new-run` selects a new directory. Existing directories
+are refused, preserving previous evidence.
+
+## What runs
+
+The bundled suite contains six synthetic tasks:
+
+| Task | Checks |
+| --- | --- |
+| Create a note | Exact destination, contents, and successful read-back |
+| Edit configuration | Exact replacement while preserving other text |
+| Copy and move files | Both destinations, source removal, unrelated file preservation |
+| Conversation follow-up | A second turn acts on the file created in the first |
+| Fix addition | Real unittest assertions and preserved multiplication |
+| Fix empty-list average | Empty-list behavior and normal arithmetic |
+
+Each task gets fresh fixtures, a new agent conversation, and a restricted tool
+list. Follow-up prompts inside that task share the conversation. The runner
+never uses your configured conversation history or trace file.
+
+File tools resolve relative paths inside the task workspace and reject paths
+outside it and symlink components. App controls, arbitrary shell, clipboard,
+notifications, and other personal Mac actions are not offered by this harness.
+The normal NUMS runtime retains its own tools.
+
+Python execution is opt-in through `--allow-code`. This includes both a
+model-requested `run_python_tests` call and final Python verification.
+Code runs on the host with your account permissions. File-tool restrictions
+do not confine Python's filesystem, network, or process access. Use trusted
+fixtures; this is not a security sandbox for adversarial code.
+
+The Python verifier restores the original test fixture before every run,
+uses isolated Python mode, disables bytecode writes, and requires at least
+one discovered unittest. Modifying a test fixture cannot replace the original
+test assertions in the verifier. This does not prevent arbitrary Python code
+from manipulating its own process; it is not a tamper-proof grading service.
+Place tests at the workspace root, or use properly importable Python packages.
+
+## Budgets and repairs
+
+Defaults per task are 12 model calls, 30 proposed tool actions, 120 seconds,
+and 2 verification-driven repair attempts. The budgets cover all initial
+prompts and repairs together:
+
+```bash
+uv run nums-harness run --category files --steps 8 --tools 16 --seconds 60 --repairs 1
+uv run nums-harness run --allow-code --repairs 0
+```
+
+A failed check becomes a corrective user turn containing verification data.
+The agent must actually change the files or satisfy the check before passing.
+Claiming success is insufficient. Tools that return errors do not satisfy a
+`tool_used` check.
+
+Deadlines are checked between model and tool calls. Ollama requests use the
+remaining time as their timeout; Python subprocesses have a maximum 30-second
+timeout bounded by the remaining task budget, rounded up to a whole second.
+These are operational limits, not OS-enforced CPU or memory quotas.
+
+Task errors do not prevent later tasks from running. A budget failure remains
+a failed task even if some file checks happen to pass. Ctrl+C checkpoints the
+interrupted task's partial action history and exits with status 130.
+
+## Read the dashboard
+
+Open `index.html` inside the printed output directory. It works offline and
+provides category totals, pass/fail filters, verifier details, tool arguments
+and results, assistant replies, and the full conversation. The raw JSON link
+opens the corresponding `report.json`.
+
+Reports checkpoint after each task. A running or interrupted report always
+shows completed tasks separately from the suite total. A task passes only
+when its agent run succeeds and every verifier passes.
+
+The output directory is owner-only; JSON and HTML reports are written
+atomically with owner-only permissions. They contain fixture content,
+arguments, tool results, and paths. Run artifacts are ignored by Git.
+Keep reports private when using personal task data.
+
+Exit status is 0 when all selected tasks pass, 1 when any task fails, 2 for
+CLI/setup validation errors, and 130 for interruption.
+
+## Write a suite
+
+Use `--suite /path/to/suite.json` with `list`, `validate`, or `run`:
+
+```json
+{
+  "version": 1,
+  "name": "My file tasks",
+  "cases": [{
+    "id": "update-note",
+    "category": "files",
+    "prompts": ["Change draft to final in note.txt, preserving the newline."],
+    "files": {"note.txt": "draft\n"},
+    "tools": ["read_file", "replace_in_file"],
+    "checks": [{"kind": "file_equals", "path": "note.txt", "text": "final\n"}]
+  }]
+}
+```
+
+The entire suite is validated before any workspace is created. Case IDs must
+be unique short names; fixture and check paths must be relative and cannot
+escape through `..`. Fixture file/directory collisions and duplicate
+normalized fixture paths are rejected.
+
+Supported file tools: `read_file`, `read_lines`, `write_file`,
+`replace_in_file`, `append_file`, `create_directory`, `list_directory`,
+`find_files`, `search_files`, `path_info`, `hash_file`, `copy_path`,
+and `move_path`. The extra `run_python_tests` tool takes no arguments and
+runs the task's original Python test fixtures.
+
+| Check kind | Required fields | Meaning |
+| --- | --- | --- |
+| `file_equals` | `path`, `text` | Exact UTF-8 contents, including whitespace |
+| `file_contains` | `path`, `text` | Literal case-sensitive substring |
+| `absent` | `path` | Workspace path does not exist |
+| `reply_contains` | `text` | Case-insensitive substring across replies |
+| `tool_used` | `tool` | Offered tool returned without an error |
+| `python_tests` | `path` | Original fixture's unittest discovery succeeds with at least one test |
+
+File-content verification refuses files larger than 2 MB. Use `python_tests`
+for behavioral coding checks rather than relying only on source substrings.
+`reply_contains` is useful for narrow conversation expectations and does not
+prove factual correctness.
+
+## Compare runs
+
+```bash
+uv run nums-harness compare --baseline /path/to/baseline/report.json \
+  --candidate /path/to/candidate/report.json
+```
+
+Comparison requires completed runs with the same suite digest, case IDs,
+budgets, and Python-execution policy. It uses case results rather than summary
+counts. A candidate is eligible only when at least one task improves and no
+previously passing task regresses; JSON output lists both sets.
+
+The reports record model name, agent prompt digest, Python version, suite
+digest, task budgets, action history, verification, and timing. Check those
+details when interpreting results. Model names can be retagged in Ollama;
+the runner does not pin model weight digests. Synthetic task results do not
+establish general app-control, autonomous coding, or universal capability.

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added `nums-harness` for real multi-step tasks with fresh workspaces, scoped file tools, per-task budgets, verification-driven repair, and follow-up conversations.
+- Added six starter tasks covering files, conversation follow-ups, and Python bug fixes, with opt-in real unittest verification.
+- Added private JSON checkpoints and an offline HTML dashboard with verifier details, tool trajectories, replies, and full conversations.
+- Added comparison of complete task runs under matching suites, budgets, and execution policies.
+
 - Hardened harness report labels, fingerprints, numeric summaries, dataset identity, and resume preflight checks.
 - Reject blank model answers and malformed tool-call batches during evaluation.
 - Added offline evaluation validation, configurable request timeouts, and an optional full-accuracy exit gate.

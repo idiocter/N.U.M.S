@@ -337,6 +337,39 @@ GitHub Actions runs the test suite on macOS with Python 3.11, 3.12, and 3.13
 and verifies that the package builds. Release notes are tracked in
 [`CHANGELOG.md`](CHANGELOG.md).
 
+## Task harness
+
+NUMS now has a separate harness for completing and verifying multi-step tasks:
+
+```bash
+uv run nums-harness list
+uv run nums-harness validate
+uv run nums-harness run --category files
+uv run nums-harness run --case follow-up-note
+uv run nums-harness run --allow-code
+```
+
+Each run creates fresh workspaces and a private `report.json` plus an offline
+`index.html` dashboard under `training/runs/tasks-<timestamp>/`. The dashboard
+shows outcomes, verification details, tool actions, replies, and full conversations.
+Open its path printed by the command in your browser.
+
+The runner uses the NUMS agent with only the tools offered by each task. It
+checks actual file contents and Python test outcomes, then can feed failures
+back to the agent for repair. Model steps, tool calls, elapsed time, and repair
+attempts share one budget per task. Adjust them with `--steps`, `--tools`,
+`--seconds`, and `--repairs`; use `--repairs 0` to measure first-attempt results.
+
+Python verification requires `--allow-code` because it executes fixture and
+model-edited Python with your user permissions. Workspace restrictions on file
+tools are not an OS sandbox for Python. Use trusted suites and review generated
+code when that matters. The starter suite covers files, conversation follow-ups,
+and Python bug fixes; success applies to those tasks.
+
+See [the task harness guide](training/TASK_HARNESS.md) for custom suites,
+model comparisons, limits, report privacy, and the distinction from first-tool
+prediction evaluation.
+
 ## Tool-use fine tuning
 
 The [training workflow](training/README.md) validates labeled tool calls, creates
