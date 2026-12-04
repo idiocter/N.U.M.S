@@ -157,6 +157,15 @@ def _json_result(result: str) -> Any:
         return result
 
 
+def _failure_status(exc: BaseException, deadline: float) -> str:
+    if (
+        isinstance(exc, BudgetExceeded) or isinstance(exc.__cause__, BudgetExceeded)
+        or time.monotonic() >= deadline
+    ):
+        return "budget_exceeded"
+    return "error"
+
+
 def verify(
     root: Path, case: dict[str, Any], replies: list[str], events: list[dict[str, Any]],
     deadline: float, *, allow_code: bool,
@@ -236,9 +245,7 @@ def run_case(
         if time.monotonic() > deadline:
             raise BudgetExceeded("task time budget exhausted")
     except (OllamaError, OSError, ValueError) as exc:
-        status = "budget_exceeded" if (
-            isinstance(exc, BudgetExceeded) or isinstance(exc.__cause__, BudgetExceeded)
-        ) else "error"
+        status = _failure_status(exc, deadline)
         error = f"{type(exc).__name__}: {exc}"
     except KeyboardInterrupt:
         status, error = "interrupted", "Request interrupted; partial actions may have executed"
@@ -260,9 +267,7 @@ def run_case(
                     raise BudgetExceeded("task time budget exhausted")
                 checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code)
         except (OllamaError, OSError, ValueError) as exc:
-            status = "budget_exceeded" if (
-                isinstance(exc, BudgetExceeded) or isinstance(exc.__cause__, BudgetExceeded)
-            ) else "error"
+            status = _failure_status(exc, deadline)
             error = f"{type(exc).__name__}: {exc}"
         except KeyboardInterrupt:
             status, error = "interrupted", "Request interrupted; partial actions may have executed"

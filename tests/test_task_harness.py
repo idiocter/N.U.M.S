@@ -166,6 +166,20 @@ def test_deadline_is_checked_before_tool_execution(tmp_path):
     assert not (tmp_path / "bad").exists()
 
 
+def test_transport_timeout_at_deadline_is_a_budget_failure(tmp_path, monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr("nums.harness.time.monotonic", lambda: clock[0])
+
+    class TimeoutClient:
+        def chat(self, messages, tools):
+            clock[0] += 61
+            raise OllamaError("request timed out")
+
+    report = run_suite(suite(), tmp_path / "run", Settings(), Limits(seconds=60),
+                       client_factory=TimeoutClient)
+    assert report["cases"][0]["status"] == "budget_exceeded"
+
+
 @pytest.mark.parametrize("kwargs", [
     {"steps": 0}, {"tool_calls": -1}, {"seconds": float("nan")}, {"seconds": 0},
     {"steps": True},
