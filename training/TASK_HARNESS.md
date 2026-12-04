@@ -5,6 +5,9 @@ checks outcomes, and gives failed verification back to the agent for bounded
 repair. It complements the first-tool prediction evaluator in `evaluate.py`.
 No weights are trained by this runner.
 
+See [the first live task baseline](TASK_BASELINE.md) for measured results and
+failure examples from both installed models.
+
 ## Start a run
 
 From the repository root, with Ollama running and your model installed:
