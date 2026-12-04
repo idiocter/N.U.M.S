@@ -60,7 +60,8 @@ def dashboard(report: dict[str, Any]) -> str:
             f"<details><summary>Assistant replies</summary>{replies}</details>"
             f"<details><summary>Action history</summary>{events}</details>"
             f"<details><summary>Full conversation</summary><pre>"
-            f"{escape(json.dumps(case['messages'], ensure_ascii=False, indent=2))}</pre></details></article>"
+            f"{escape(json.dumps(case.get('conversations', [case['messages']]), ensure_ascii=False, indent=2))}"
+            f"</pre></details></article>"
         )
     category_rows = "".join(
         f"<div class='category'><span>{escape(name)}</span><b>{sum(scores)}/{len(scores)}</b>"

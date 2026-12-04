@@ -10,7 +10,7 @@ import pytest
 from nums.agent import Agent
 from nums.config import Settings
 from nums.harness import (
-    BudgetExceeded, CaseTools, Limits, compare_runs, main, python_checks, run_suite, workspace_path,
+    BudgetExceeded, CaseTools, Limits, compare_runs, main, python_checks, run_suite, select_model, workspace_path,
 )
 from nums.harness_suite import load_suite, relative_path, validate_suite
 from nums.ollama import OllamaError
@@ -281,6 +281,72 @@ def test_zero_discovered_tests_is_failure(tmp_path):
     assert python_checks(tmp_path, case, time.monotonic() + 30)["passed"] is False
 
 
+@pytest.mark.parametrize("arguments", [
+    {"path": "test_solution.py"}, {"test_files": ["test_solution.py"]}, {},
+])
+def test_test_runner_accepts_only_authoritative_fixture_selection(tmp_path, arguments):
+    case = coding_case()
+    for name, text in case["files"].items():
+        (tmp_path / name).write_text(text)
+    tools = CaseTools(tmp_path, case, Limits(), time.monotonic() + 30, allow_code=True)
+    result = json.loads(tools.execute("run_python_tests", arguments))
+    assert result["passed"] is False
+    assert "test_add" in result["tests"][0]["output"]
+
+
+@pytest.mark.parametrize("arguments", [
+    {"path": "../outside.py"}, {"path": "solution.py"},
+    {"test_files": []}, {"test_files": [4]},
+    {"path": "test_solution.py", "test_files": ["test_solution.py"]},
+])
+def test_test_runner_rejects_invalid_selection(tmp_path, arguments):
+    tools = CaseTools(tmp_path, coding_case(), Limits(), time.monotonic() + 30, allow_code=True)
+    assert "error" in json.loads(tools.execute("run_python_tests", arguments))
+
+
+def test_selected_test_success_cannot_bypass_other_final_tests(tmp_path):
+    case = coding_case()
+    case["files"]["solution.py"] = "def add(a, b):\n    return a + b\n"
+    case["files"]["test_other.py"] = (
+        "import unittest\nclass Other(unittest.TestCase):\n"
+        "    def test_fail(self):\n        self.fail('must still run')\n"
+    )
+    case["checks"].append({"kind": "python_tests", "path": "test_other.py"})
+    client = Script(call("run_python_tests", path="test_solution.py"), DONE)
+    report = run_suite(suite(case), tmp_path / "run", Settings(), Limits(repairs=0),
+                       allow_code=True, client_factory=lambda: client)
+    assert json.loads(report["cases"][0]["events"][0]["result"])["passed"] is True
+    assert report["passed"] == 0
+    assert report["cases"][0]["checks"][1]["passed"] is False
+
+
+def test_exact_edit_failure_returns_source_recovery_without_editing(tmp_path):
+    case = {**coding_case(), "tools": ["replace_in_file", "write_file"]}
+    (tmp_path / "solution.py").write_text(case["files"]["solution.py"])
+    tools = CaseTools(tmp_path, case, Limits(), time.monotonic() + 30, allow_code=True)
+    result = json.loads(tools.execute("replace_in_file", {
+        "path": "solution.py", "old_text": "missing", "new_text": "bad",
+    }))
+    assert result["current_content"] == case["files"]["solution.py"]
+    assert "write_file" in result["recovery"]
+    assert (tmp_path / "solution.py").read_text() == case["files"]["solution.py"]
+
+
+def test_repairs_discard_stale_answers_but_keep_request_and_budgets(tmp_path):
+    stale = {"message": {"role": "assistant", "content": "False claim: already fixed."}}
+    client = Script(stale, call("write_file", path="note.txt", content="hello"), DONE)
+    report = run_suite(suite(), tmp_path / "run", Settings(), client_factory=lambda: client)
+    repair_messages = client.seen[1]
+    assert len(repair_messages) == 2
+    assert "Write hello to note.txt" in repair_messages[-1]["content"]
+    assert all("False claim" not in message.get("content", "") for message in repair_messages)
+    assert report["cases"][0]["steps"] == 3
+    assert report["cases"][0]["repairs"] == 1
+    conversations = report["cases"][0]["conversations"]
+    assert len(conversations) == 2
+    assert any("False claim" in message.get("content", "") for message in conversations[0])
+
+
 def test_report_escapes_untrusted_model_text(tmp_path):
     case = task()
     case["checks"] = [{"kind": "reply_contains", "text": "<script>"}]
@@ -381,6 +447,21 @@ def test_agent_injection_exposes_only_selected_tools():
             assert tools == []
             return DONE
     assert Agent(Settings(), client=Client(), tool_schemas=[]).run("hi") == "Done."
+
+
+def test_harness_prefers_installed_task_model(monkeypatch):
+    monkeypatch.delenv("NUMS_MODEL", raising=False)
+    monkeypatch.setattr("nums.harness.OllamaClient.has_model", lambda self: self.model == "qwen3:1.7b")
+    assert select_model(Settings(), None).model == "qwen3:1.7b"
+    monkeypatch.setenv("NUMS_MODEL", "my-model")
+    assert select_model(Settings(model="my-model"), None).model == "my-model"
+    assert select_model(Settings(), "explicit").model == "explicit"
+
+
+def test_harness_falls_back_without_downloading_model(monkeypatch):
+    monkeypatch.delenv("NUMS_MODEL", raising=False)
+    monkeypatch.setattr("nums.harness.OllamaClient.has_model", lambda self: False)
+    assert select_model(Settings(), None).model == Settings().model
 
 
 def test_cli_live_run_failure_has_report_and_nonzero_exit(tmp_path, monkeypatch):

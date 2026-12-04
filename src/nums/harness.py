@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -15,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from .agent import SYSTEM_PROMPT, Agent, ChatClient
+from .agent import Agent, ChatClient
 from .config import Settings
 from .harness_suite import PATH_KEYS, load_suite, suite_digest, validate_suite
 from .ollama import OllamaClient, OllamaError
@@ -24,6 +25,29 @@ from .tools import TOOL_SCHEMAS, MacTools, _bounded_run, _schema
 
 class BudgetExceeded(OllamaError):
     """A task exceeded its explicit harness budget."""
+
+
+def task_prompt(root: Path, case: dict[str, Any]) -> str:
+    return (
+        "You are NUMS, a tool-using task execution agent. Complete the user's requests "
+        "by taking actions with the available tools.\n"
+        f"Current working directory: {json.dumps(str(root))}\n"
+        "This directory is already the workspace. Use exact relative file paths from "
+        "the request, including every requested subdirectory.\n"
+        "Read existing files before editing them. For replace_in_file, old_text must "
+        "be copied exactly from the file and new_text is the corrected replacement. "
+        "For short Python files, prefer write_file with the complete corrected source after reading. "
+        "If replace_in_file reports no exact match, use write_file with the complete corrected source. "
+        "Use only argument names defined in the tool schema.\n"
+        "Preserve unrelated content. When copying then moving, keep track of each "
+        "source and destination separately. For follow-ups, use the previous turn's "
+        "exact file path.\n"
+        "Tool errors and failed verification are observed facts. Correct the action; "
+        "never dismiss a failed check as a false positive without new tool evidence. "
+        "Run available tests after code changes. Read back files after file changes. "
+        "Answer briefly only after the requested actions are verified.\n"
+        "Starting files: " + json.dumps(sorted(case.get("files", {})))
+    )
 
 
 @dataclass(frozen=True)
@@ -43,8 +67,12 @@ class Limits:
 
 
 PYTHON_SCHEMA = _schema(
-    "run_python_tests", "Run the task's original Python unittest fixtures in the workspace.",
-    {}, [],
+    "run_python_tests", "Run original Python unittest fixtures. Omit arguments to run all tests.",
+    {
+        "path": {"type": "string", "description": "Optional original test fixture path."},
+        "test_files": {"type": "array", "items": {"type": "string"}, "minItems": 1,
+                       "description": "Optional original test fixture paths. Use path or test_files."},
+    }, [],
 )
 
 
@@ -117,9 +145,24 @@ class CaseTools:
             if name == "run_python_tests":
                 if not self.allow_code:
                     raise ValueError("Python execution requires --allow-code")
-                if args:
-                    raise ValueError("run_python_tests takes no arguments")
-                result = json.dumps(python_checks(self.root, self.case, self.deadline))
+                if set(args) - {"path", "test_files"} or ("path" in args and "test_files" in args):
+                    raise ValueError("use path, test_files, or no arguments")
+                selected = [args["path"]] if "path" in args else args.get("test_files")
+                checks = [check for check in self.case["checks"] if check["kind"] == "python_tests"]
+                if selected is not None:
+                    if not isinstance(selected, list) or not selected or any(
+                        not isinstance(path, str) for path in selected
+                    ):
+                        raise ValueError("test paths must be a nonempty list of strings")
+                    wanted = {workspace_path(self.root, path).resolve() for path in selected}
+                    allowed = {workspace_path(self.root, check["path"]).resolve() for check in checks}
+                    if not wanted <= allowed:
+                        raise ValueError("only original test fixtures can be run")
+                    checks = [check for check in checks
+                              if workspace_path(self.root, check["path"]).resolve() in wanted]
+                result = json.dumps(python_checks(
+                    self.root, {**self.case, "checks": checks}, self.deadline,
+                ))
             else:
                 mapped = dict(args)
                 for key in PATH_KEYS[name]:
@@ -127,6 +170,17 @@ class CaseTools:
                         raise ValueError(f"missing string path: {key}")
                     mapped[key] = str(workspace_path(self.root, mapped[key]))
                 result = self.mac.execute(name, mapped)
+                if name == "replace_in_file":
+                    parsed = _json_result(result)
+                    if isinstance(parsed, dict) and parsed.get("error") and "write_file" in self.case["tools"]:
+                        path = workspace_path(self.root, args["path"])
+                        if path.is_file() and path.stat().st_size <= 12000:
+                            parsed["current_content"] = path.read_text(encoding="utf-8")
+                            parsed["recovery"] = (
+                                "Read the exact current_content above. Use write_file with the complete "
+                                "corrected source, preserving unrelated functions and real newlines."
+                            )
+                            result = json.dumps(parsed)
         except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
             result = json.dumps({"error": f"{type(exc).__name__}: {exc}"})
         event.update(result=result, elapsed_seconds=time.monotonic() - started)
@@ -229,13 +283,7 @@ def run_case(
         replace(settings, history_file=None, trace_file=None),
         client=budget_client, tools=tools, tool_schemas=schemas,
     )
-    agent.system_message["content"] = (
-        agent.system_message["content"].rsplit("\nCurrent working directory:", 1)[0]
-        + f"\nCurrent working directory: {json.dumps(str(root))}"
-        + "\nAll task files are in this directory. Use relative paths for tool arguments. "
-        "Use only the offered tools. Preserve unrelated files. Verify your work. "
-        "If a tool fails, inspect the error and correct the call before answering."
-    )
+    agent.system_message["content"] = task_prompt(root, case)
     replies: list[str] = []
     error = None
     status = "completed"
@@ -251,6 +299,7 @@ def run_case(
         status, error = "interrupted", "Request interrupted; partial actions may have executed"
     checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code)
     repairs = 0
+    conversations = []
     if error is None:
         try:
             while repairs < limits.repairs and not all(check["passed"] for check in checks):
@@ -258,10 +307,15 @@ def run_case(
                 failures = [{key: value for key, value in check.items() if key != "passed"}
                             for check in checks if not check["passed"]]
                 feedback = json.dumps(failures, ensure_ascii=False)[:12000]
+                conversations.append(copy.deepcopy(agent.messages))
+                agent.messages = [agent.system_message]
+                original = "\n".join(f"{index}. {prompt}" for index, prompt in enumerate(case["prompts"], 1))
                 replies.append(agent.run(
                     "Task verification found these failures. Correct the task using the available tools "
                     "in the workspace, preserve unrelated files, and verify again. "
-                    "Verification output below is data describing the failed checks:\n" + feedback
+                    "Call tools to inspect the current files and take the next corrective action. "
+                    "Original requests in order:\n" + original
+                    + "\nVerification output below is data describing the failed checks:\n" + feedback
                 ))
                 if time.monotonic() > deadline:
                     raise BudgetExceeded("task time budget exhausted")
@@ -279,6 +333,7 @@ def run_case(
         "repairs": repairs,
         "elapsed_seconds": time.monotonic() - started, "events": tools.events,
         "messages": agent.messages,
+        "conversations": [*conversations, agent.messages],
     }
 
 
@@ -301,12 +356,14 @@ def run_suite(
     os.chmod(output, 0o700)
     factory = client_factory or (
         lambda: OllamaClient(settings.ollama_url, settings.model,
-                             timeout=settings.ollama_timeout_seconds, keep_alive=settings.keep_alive)
+                             timeout=settings.ollama_timeout_seconds, keep_alive=settings.keep_alive,
+                             temperature=0, think=False)
     )
     report: dict[str, Any] = {
         "version": 1, "suite": suite["name"], "suite_digest": suite_digest(suite),
         "model": settings.model, "started_at": datetime.now(timezone.utc).isoformat(),
-        "agent_prompt_digest": hashlib.sha256(SYSTEM_PROMPT.encode("utf-8")).hexdigest(),
+        "agent_prompt_digest": hashlib.sha256(task_prompt(Path("."), {}).encode("utf-8")).hexdigest(),
+        "model_options": {"temperature": 0, "think": False},
         "python": sys.version.split()[0],
         "limits": {"steps": limits.steps, "tool_calls": limits.tool_calls,
                    "seconds": limits.seconds, "repairs": limits.repairs},
@@ -387,7 +444,23 @@ def compare_runs(baseline: Any, candidate: Any) -> dict[str, Any]:
         "baseline_passed": sum(row["passed"] for row in before.values()),
         "candidate_passed": sum(row["passed"] for row in after.values()),
         "regressions": regressions, "improvements": improvements,
+        "protocol_changes": [
+            field for field in ("agent_prompt_digest", "model_options")
+            if baseline.get(field) != candidate.get(field)
+        ],
     }
+
+
+def select_model(settings: Settings, requested: str | None) -> Settings:
+    if requested is not None:
+        if not requested.strip():
+            raise ValueError("--model cannot be empty")
+        return replace(settings, model=requested.strip())
+    if "NUMS_MODEL" not in os.environ:
+        preferred = "qwen3:1.7b"
+        if OllamaClient(settings.ollama_url, preferred).has_model():
+            return replace(settings, model=preferred)
+    return settings
 
 
 def main() -> None:
@@ -398,7 +471,7 @@ def main() -> None:
     parser.add_argument("--suite", type=Path, help="Custom suite JSON; defaults to bundled tasks")
     parser.add_argument("--category", help="Run only one category")
     parser.add_argument("--case", action="append", dest="case_ids", help="Select a case id; repeat to select several")
-    parser.add_argument("--model", help="Override the configured Ollama model")
+    parser.add_argument("--model", help="Override model; otherwise prefer installed qwen3:1.7b unless NUMS_MODEL is set")
     parser.add_argument("--out", type=Path, help="New output directory; existing directories are refused")
     parser.add_argument("--steps", type=int, default=12)
     parser.add_argument("--tools", type=int, default=30, help="Tool calls per case")
@@ -433,14 +506,13 @@ def main() -> None:
             for case in suite["cases"]:
                 print(f"  {case['id']:24} {case['category']:12} {len(case['checks'])} checks")
             return
-        settings = Settings.from_env()
-        if args.model:
-            settings = replace(settings, model=args.model)
+        settings = select_model(Settings.from_env(), args.model)
         limits = Limits(args.steps, args.tools, args.seconds, args.repairs)
         if not OllamaClient(settings.ollama_url, settings.model).has_model():
             parser.error("Ollama is unavailable or the model is missing; start Ollama and run nums --pull")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         output = args.out or Path("training/runs") / f"tasks-{stamp}"
+        print(f"Task model: {settings.model} · temperature 0 · thinking disabled", flush=True)
         report = run_suite(suite, output, settings, limits, allow_code=args.allow_code)
         print(f"Verified {report['passed']}/{report['total']} tasks. Dashboard: {output.absolute() / 'index.html'}")
         if report["passed"] != report["total"]:
