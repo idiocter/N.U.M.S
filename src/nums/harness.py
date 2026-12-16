@@ -374,6 +374,7 @@ def run_case(
     case: dict[str, Any], root: Path, settings: Settings, limits: Limits,
     client: ChatClient, *, allow_code: bool, allow_device: bool = False,
 ) -> dict[str, Any]:
+    started = time.monotonic()
     root.mkdir(mode=0o700)
     for name, text in case.get("files", {}).items():
         path = workspace_path(root, name)
@@ -408,11 +409,13 @@ def run_case(
                 result["device"] = {
                     "app": "TextEdit", "document": str(session.path),
                     "preflight": session.readiness,
+                    "setup_steps": session.setup_steps,
                     "before": session.before, "observations": session.observations, "cleanup": cleanup,
                 }
                 if not cleanup["ok"]:
                     result["passed"] = False
                     result["error"] = (result.get("error") or "") + " Fixture cleanup failed; inspect device.cleanup."
+                result["elapsed_seconds"] = time.monotonic() - started
 
 
 def run_suite(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import platform
 import re
+import time
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ end tell"""
 OPEN = """on run argv
     set targetPath to item 1 of argv
     set targetName to item 2 of argv
+    if application "TextEdit" is not running then return "Ready to open fixture"
     tell application "TextEdit"
         repeat with d in documents
             if (name of d as text) is targetName then error "A document with the fixture title is already open"
@@ -38,10 +40,25 @@ OPEN = """on run argv
                 if codeNumber is -2701 then error "Fixture document is already open"
             end try
         end repeat
-        set d to open (POSIX file targetPath)
-        activate
-        return name of d as text
     end tell
+    return "Ready to open fixture"
+end run"""
+
+WAIT_DOCUMENT = """on run argv
+    set targetPath to item 1 of argv
+    tell application "TextEdit"
+        repeat 50 times
+            repeat with d in documents
+                set documentPath to ""
+                try
+                    set documentPath to path of d as text
+                end try
+                if documentPath is targetPath then return name of d as text
+            end repeat
+            delay 0.1
+        end repeat
+    end tell
+    error "TextEdit did not open the exact fixture path; check its open/error dialogs"
 end run"""
 
 SNAPSHOT = """use framework "Foundation"
@@ -143,13 +160,16 @@ def device_preflight() -> dict[str, Any]:
 class DeviceSession:
     def __init__(self, root: Path, spec: dict[str, Any]) -> None:
         self.root, self.spec = root, spec
-        self.path = root / spec["document"]
+        # TextEdit reports canonical paths (e.g. /private/var rather than /var).
+        self.path = (root / spec["document"]).resolve()
         self.window = self.path.name
         self.opened = False
+        self.open_attempted = False
         self.inspected = False
         self.targets: list[tuple[str, str, str, str]] = []
         self.before: dict[str, Any] | None = None
         self.readiness: dict[str, Any] | None = None
+        self.setup_steps: list[dict[str, Any]] = []
         self.observations: list[dict[str, Any]] = []
         self.mac = MacTools()
 
@@ -158,16 +178,37 @@ class DeviceSession:
         self.readiness = ready
         if not ready["ready"]:
             raise DeviceBlocked(ready["detail"])
-        result = json.loads(_run(["osascript", "-e", OPEN, str(self.path), self.path.name], timeout=10))
-        if result.get("exit_code") != 0:
-            raise DeviceBlocked(f"Could not open fixture: {result.get('output') or result.get('error')}")
+        self._setup_step("check_existing_documents", ["osascript", "-e", OPEN, str(self.path), self.path.name], 5)
+        # Launch Services supplies the normal user-authorized file-open event to
+        # sandboxed TextEdit. A raw AppleScript POSIX path can produce a denied
+        # file-access alert even when Automation and Accessibility are enabled.
+        self.open_attempted = True
+        self._setup_step("launch_services_open", ["open", "-a", "TextEdit", str(self.path)], 5)
+        result = self._setup_step("wait_for_document", ["osascript", "-e", WAIT_DOCUMENT, str(self.path)], 8)
         self.opened = True
         self.window = result["output"]
-        self.before = self.snapshot()
+        self.before = self.snapshot(setup=True)
         return self.before
 
-    def snapshot(self) -> dict[str, Any]:
-        result = json.loads(_run(["osascript", "-e", SNAPSHOT, str(self.path)], timeout=5))
+    def _setup_step(self, stage: str, command: list[str], timeout: int) -> dict[str, Any]:
+        started = time.monotonic()
+        try:
+            result = json.loads(_run(command, timeout=timeout))
+        except OSError as exc:
+            result = {"exit_code": None, "error": str(exc)}
+        self.setup_steps.append({"stage": stage, "elapsed_seconds": time.monotonic() - started,
+                                 "result": result})
+        if result.get("exit_code") != 0:
+            native = result.get("output") or result.get("error") or "Unknown native error"
+            raise DeviceBlocked(
+                f"Fixture setup failed at {stage}: {native}. "
+                "Check TextEdit for an open/error dialog and the launching app's TextEdit Automation permission."
+            )
+        return result
+
+    def snapshot(self, *, setup: bool = False) -> dict[str, Any]:
+        command = ["osascript", "-e", SNAPSHOT, str(self.path)]
+        result = self._setup_step("inspect_fixture", command, 5) if setup else json.loads(_run(command, timeout=5))
         if result.get("exit_code") != 0:
             raise DeviceBlocked(f"Fixture inspection failed: {result.get('output') or result.get('error')}")
         observation = json.loads(result["output"])
@@ -246,7 +287,7 @@ class DeviceSession:
         return passed, json.dumps(state, ensure_ascii=False)
 
     def close(self) -> dict[str, Any]:
-        if not self.opened:
-            return {"ok": True, "detail": "No fixture window was opened"}
+        if not self.open_attempted:
+            return {"ok": True, "detail": "No fixture open was attempted"}
         result = json.loads(_run(["osascript", "-e", CLOSE, str(self.path)], timeout=10))
         return {"ok": result.get("exit_code") == 0, "detail": result}

@@ -10,7 +10,7 @@ import pytest
 from nums.config import Settings
 from nums.harness import CaseTools, Limits, compare_runs, main, run_suite
 from nums.harness_device import (
-    CLOSE, OPEN, PREFLIGHT, SNAPSHOT, DeviceBlocked, DeviceSession, device_preflight,
+    CLOSE, OPEN, PREFLIGHT, SNAPSHOT, WAIT_DOCUMENT, DeviceBlocked, DeviceSession, device_preflight,
 )
 from nums.harness_suite import load_suite, validate_suite
 
@@ -55,12 +55,16 @@ class Desktop:
     def run(self, command, **kwargs):
         self.commands.append(command)
         script = command[2]
-        if script == PREFLIGHT:
-            output = "AX_READ_OK:1"
-        elif script == OPEN:
+        if command[0] == "open":
             self.path = Path(command[3])
             self.opened = True
-            self.state.update(window=command[4], text=self.path.read_text())
+            self.state.update(window=self.path.name, text=self.path.read_text())
+            output = ""
+        elif script == PREFLIGHT:
+            output = "AX_READ_OK:1"
+        elif script == OPEN:
+            output = "Ready to open fixture"
+        elif script == WAIT_DOCUMENT:
             output = self.state["window"]
         elif script == SNAPSHOT:
             if not self.opened:
@@ -313,7 +317,8 @@ def test_comparison_rejects_different_device_policy():
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppleScript compiler is macOS-only")
 def test_native_fixture_scripts_compile(tmp_path):
-    for name, script in (("preflight", PREFLIGHT), ("open", OPEN), ("snapshot", SNAPSHOT), ("close", CLOSE)):
+    for name, script in (("preflight", PREFLIGHT), ("open", OPEN), ("wait", WAIT_DOCUMENT),
+                         ("snapshot", SNAPSHOT), ("close", CLOSE)):
         source = tmp_path / f"{name}.applescript"
         source.write_text(script)
         result = subprocess.run(
@@ -344,3 +349,100 @@ def test_preflight_classifies_actual_read_results(monkeypatch, result, reason):
 def test_preflight_does_not_use_legacy_global_switch():
     assert "UI elements enabled" not in PREFLIGHT
     assert "name of every window" in PREFLIGHT
+
+
+def test_open_uses_launch_services_and_waits_for_exact_document(tmp_path, monkeypatch):
+    desktop, instance = session(tmp_path, monkeypatch)
+    assert desktop.commands[1:4] == [
+        ["osascript", "-e", OPEN, str(instance.path), instance.path.name],
+        ["open", "-a", "TextEdit", str(instance.path)],
+        ["osascript", "-e", WAIT_DOCUMENT, str(instance.path)],
+    ]
+    assert "open (POSIX file" not in OPEN
+    assert "documentPath is targetPath" in WAIT_DOCUMENT
+    assert [step["stage"] for step in instance.setup_steps] == [
+        "check_existing_documents", "launch_services_open", "wait_for_document", "inspect_fixture",
+    ]
+
+
+def test_partial_open_timeout_is_cleaned_and_reports_native_stage(tmp_path, monkeypatch):
+    desktop = Desktop(monkeypatch)
+    original = desktop.run
+    def timeout_wait(command, **kwargs):
+        if command[2] == WAIT_DOCUMENT:
+            time.sleep(0.01)
+            return json.dumps({"exit_code": None, "error": "Command timed out after 8 seconds"})
+        return original(command, **kwargs)
+    monkeypatch.setattr("nums.harness_device._run", timeout_wait)
+    report = run_suite(device_suite(), tmp_path / "run", Settings(), allow_device=True,
+                       client_factory=lambda: Script(DONE))
+    assert not desktop.opened
+    for case in report["cases"]:
+        assert case["status"] == "blocked"
+        assert case["steps"] == 0
+        assert "wait_for_document" in case["error"]
+        assert "timed out" in case["error"]
+        assert case["elapsed_seconds"] >= 0.01
+        assert case["device"]["setup_steps"][-1]["result"]["exit_code"] is None
+        assert case["device"]["cleanup"]["ok"]
+        assert case["device"]["cleanup"]["detail"]["output"] == "Closed only the harness fixture"
+
+
+def test_existing_fixture_refusal_never_opens_or_closes_user_document(tmp_path, monkeypatch):
+    desktop = Desktop(monkeypatch)
+    original = desktop.run
+    def refuse_existing(command, **kwargs):
+        if command[2] == OPEN:
+            return json.dumps({"exit_code": 1, "error": "Fixture document is already open"})
+        return original(command, **kwargs)
+    monkeypatch.setattr("nums.harness_device._run", refuse_existing)
+    report = run_suite(device_suite(), tmp_path / "run", Settings(), allow_device=True,
+                       client_factory=lambda: Script(DONE))
+    assert all(case["status"] == "blocked" for case in report["cases"])
+    assert not any(command[0] == "open" or command[2] == CLOSE for command in desktop.commands)
+
+
+def test_failed_cleanup_after_partial_open_is_not_reported_as_success(tmp_path, monkeypatch):
+    desktop = Desktop(monkeypatch)
+    original = desktop.run
+    def blocked(command, **kwargs):
+        if command[2] in {WAIT_DOCUMENT, CLOSE}:
+            return json.dumps({"exit_code": None, "error": "Command timed out"})
+        return original(command, **kwargs)
+    monkeypatch.setattr("nums.harness_device._run", blocked)
+    report = run_suite(device_suite(), tmp_path / "run", Settings(), allow_device=True,
+                       client_factory=lambda: Script(DONE))
+    assert all(not case["device"]["cleanup"]["ok"] for case in report["cases"])
+    assert all("cleanup failed" in case["error"] for case in report["cases"])
+
+
+def test_fixture_path_is_canonical_for_textedit_identity_and_cleanup(tmp_path, monkeypatch):
+    desktop = Desktop(monkeypatch)
+    real = tmp_path / "real"
+    real.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(real, target_is_directory=True)
+    spec = device_suite()["cases"][0]["device"]
+    (real / spec["document"]).write_text("original")
+    instance = DeviceSession(alias, spec)
+    instance.setup()
+    assert instance.path == (real / spec["document"]).resolve()
+    assert instance.close()["ok"]
+    assert not desktop.opened
+
+
+def test_snapshot_setup_error_retains_native_evidence_and_cleans(tmp_path, monkeypatch):
+    desktop = Desktop(monkeypatch)
+    original = desktop.run
+    def denied_inspection(command, **kwargs):
+        if command[2] == SNAPSHOT:
+            return json.dumps({"exit_code": 1, "error": "not allowed assistive access (-25211)"})
+        return original(command, **kwargs)
+    monkeypatch.setattr("nums.harness_device._run", denied_inspection)
+    report = run_suite(device_suite(), tmp_path / "run", Settings(), allow_device=True,
+                       client_factory=lambda: Script(DONE))
+    for case in report["cases"]:
+        assert "inspect_fixture" in case["error"]
+        assert case["device"]["setup_steps"][-1]["result"]["error"].endswith("(-25211)")
+        assert case["device"]["cleanup"]["ok"]
+    assert not desktop.opened
