@@ -4,7 +4,7 @@ import pytest
 
 from training.device_adaptation import build_device_data, scenario
 from training.evaluate import load_cases
-from training.mlx_device import parse_prediction
+from training.mlx_device import parse_prediction, select_adapter
 
 
 def test_device_data_is_deterministic_and_scenarios_stay_in_one_split(tmp_path):
@@ -50,3 +50,26 @@ def test_mlx_scoring_rejects_invalid_or_multiple_next_actions(output):
 def test_mlx_scoring_parses_tool_calls_and_plain_answers():
     assert parse_prediction('<tool_call>{"name":"inspect_app_ui","arguments":{"app":"TextEdit"}}</tool_call>') == ("inspect_app_ui", {"app": "TextEdit"})
     assert parse_prediction("The fixture is missing; I stopped.") == ("none", {})
+
+
+def test_adapter_selection_uses_validation_and_freezes_the_best_saved_checkpoint(tmp_path):
+    adapters = tmp_path / "adapters"
+    adapters.mkdir()
+    (adapters / "adapter_config.json").write_text("{}")
+    for step in (40, 80, 120):
+        (adapters / f"{step:07d}_adapters.safetensors").write_bytes(str(step).encode())
+    log = tmp_path / "log"
+    log.write_text(" 1 val 1.00 1s\n 40 \x1b[1mval\x1b[0m 0.10 1s\n 80 val 0.20 1s\n 120 val 0.10 1s\n 160 val 0.01 1s\n")
+    destination = tmp_path / "selected"
+    selected = select_adapter(log, adapters, destination)
+    assert selected["iteration"] == 40  # earliest tie; step 160 has no checkpoint
+    assert (destination / "adapters.safetensors").read_bytes() == b"40"
+    with pytest.raises(FileExistsError):
+        select_adapter(log, adapters, destination)
+
+
+def test_adapter_selection_requires_saved_validation_evidence(tmp_path):
+    log = tmp_path / "log"
+    log.write_text(" 40 val 0.10 1s\n")
+    with pytest.raises(ValueError, match="no saved checkpoint"):
+        select_adapter(log, tmp_path, tmp_path / "selected")

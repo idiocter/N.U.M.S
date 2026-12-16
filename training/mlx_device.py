@@ -37,6 +37,27 @@ def parse_prediction(output: str) -> tuple[str, dict]:
     return call["name"], arguments
 
 
+def select_adapter(log: Path, adapters: Path, destination: Path) -> dict:
+    """Freeze the saved checkpoint with lowest validation loss, without test data."""
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text())
+    candidates = []
+    for iteration, loss in re.findall(r"^\s*(\d+)\s+val\s+([0-9]+(?:\.[0-9]+)?)\s", plain, re.MULTILINE):
+        path = adapters / f"{int(iteration):07d}_adapters.safetensors"
+        if path.is_file():
+            candidates.append((float(loss), int(iteration), path))
+    if not candidates:
+        raise ValueError("no saved checkpoint has a recorded validation loss")
+    loss, iteration, path = min(candidates)
+    destination.mkdir(mode=0o700, parents=True, exist_ok=False)
+    shutil.copy2(path, destination / "adapters.safetensors")
+    shutil.copy2(adapters / "adapter_config.json", destination / "adapter_config.json")
+    selection = {"iteration": iteration, "validation_loss": loss,
+                 "adapter_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                 "criterion": "lowest logged validation loss among saved checkpoints; ties choose earliest"}
+    (destination / "selection.json").write_text(json.dumps(selection, indent=2) + "\n")
+    return selection
+
+
 def prepare(source: Path, destination: Path, data: Path) -> dict:
     from transformers import AutoTokenizer
 
@@ -119,9 +140,15 @@ def main() -> None:
     check.add_argument("--model", type=Path, required=True)
     check.add_argument("--output", type=Path, required=True)
     check.add_argument("--adapter", type=Path)
+    select = sub.add_parser("select")
+    select.add_argument("log", type=Path)
+    select.add_argument("adapters", type=Path)
+    select.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
         result = prepare(args.source, args.destination, args.data)
+    elif args.command == "select":
+        result = select_adapter(args.log, args.adapters, args.destination)
     else:
         if args.output.exists():
             parser.error("output already exists; choose a fresh evaluation path")
