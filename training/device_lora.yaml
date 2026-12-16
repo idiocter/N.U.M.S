@@ -1,0 +1,22 @@
+# Experimental local adaptation. Generated inputs and weights remain private.
+model: training/private/qwen3-device-base
+data: training/private/device-v1-ready
+adapter_path: training/adapters/device-v1
+train: true
+fine_tune_type: lora
+seed: 42
+num_layers: 8
+batch_size: 1
+iters: 160
+learning_rate: 0.0001
+max_seq_length: 4096
+grad_checkpoint: true
+mask_prompt: true
+steps_per_report: 10
+steps_per_eval: 40
+val_batches: 8
+save_every: 40
+lora_parameters:
+  rank: 8
+  scale: 16.0
+  dropout: 0.05

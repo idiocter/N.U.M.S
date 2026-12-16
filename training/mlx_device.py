@@ -1,0 +1,134 @@
+"""Local MLX preparation and read-only evaluation for the device LoRA experiment.
+
+MLX dependencies live in a separate environment; importing this module needs
+only the standard library and NUMS. Evaluation never executes model tools.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import time
+from pathlib import Path
+
+from training.evaluate import _build_report, _dataset_digest, load_cases, write_report
+
+
+def parse_prediction(output: str) -> tuple[str, dict]:
+    calls = re.findall(r"<tool_call>\s*(.*?)\s*</tool_call>", output, re.DOTALL)
+    if not calls:
+        if "<tool_call>" in output or not output.strip() or output.lstrip().startswith(("{", "[")):
+            raise ValueError("empty or incomplete model output")
+        return "none", {}
+    if len(calls) != 1:
+        raise ValueError("expected exactly one next action")
+    call = json.loads(calls[0])
+    if not isinstance(call, dict) or not isinstance(call.get("name"), str):
+        raise ValueError("invalid tool call")
+    arguments = call.get("arguments")
+    if isinstance(arguments, str):
+        arguments = json.loads(arguments)
+    if not isinstance(arguments, dict):
+        raise ValueError("tool arguments must be an object")
+    return call["name"], arguments
+
+
+def prepare(source: Path, destination: Path, data: Path) -> dict:
+    from transformers import AutoTokenizer
+
+    destination.mkdir(mode=0o700, parents=True, exist_ok=False)
+    for path in source.iterdir():
+        if path.suffix in {".json", ".txt", ".jinja"}:
+            shutil.copy2(path, destination / path.name)
+        elif path.suffix == ".safetensors":
+            (destination / path.name).symlink_to(path.resolve())
+    config_path = destination / "tokenizer_config.json"
+    config = json.loads(config_path.read_text())
+    # Match NUMS harness think=false. Never modify shared Hugging Face cache files.
+    config["chat_template"] = "{% set enable_thinking = false %}" + config["chat_template"]
+    config_path.write_text(json.dumps(config, indent=2) + "\n")
+    tokenizer = AutoTokenizer.from_pretrained(destination, trust_remote_code=False)
+    stats = {}
+    for split in ("train", "valid", "test"):
+        lengths = []
+        for row in load_cases(data / f"{split}.jsonl"):
+            kwargs = {"tools": row["tools"], "return_dict": False}
+            full = tokenizer.apply_chat_template(row["messages"], **kwargs)
+            prefix = tokenizer.apply_chat_template(row["messages"][:-1], add_generation_prompt=True, **kwargs)
+            if full[:len(prefix)] != prefix or len(full) <= len(prefix):
+                raise ValueError(f"prompt masking does not align for {row['id']}")
+            lengths.append(len(full))
+        stats[split] = {"count": len(lengths), "max_tokens": max(lengths)}
+    return stats
+
+
+def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | None) -> dict:
+    from mlx_lm import generate, load
+    from mlx_lm.sample_utils import make_sampler
+    import mlx.core as mx
+
+    cases = load_cases(data)
+    model, tokenizer = load(str(model_path), adapter_path=str(adapter_path) if adapter_path else None)
+    model_name = "nums-device-lora-v1" if adapter_path else "qwen3-1.7b-mlx-4bit-base"
+    results = []
+    for item in cases:
+        started = time.monotonic()
+        prompt = tokenizer.apply_chat_template(item["messages"][:-1], tools=item["tools"],
+                                               add_generation_prompt=True, tokenize=False)
+        text = generate(model, tokenizer, prompt=prompt, max_tokens=384,
+                        sampler=make_sampler(temp=0), verbose=False)
+        error = None
+        try:
+            name, arguments = parse_prediction(text)
+        except (ValueError, TypeError) as exc:
+            name, arguments, error = "invalid", {}, str(exc)
+        correct_tool = name == item["expected_tool"] and error is None
+        results.append({
+            "id": item["id"], "case_fingerprint": item["case_fingerprint"],
+            "expected_tool": item["expected_tool"], "expected_arguments": item["expected_arguments"],
+            "actual_tool": name, "actual_arguments": arguments,
+            "tool_correct": correct_tool,
+            "arguments_correct": correct_tool and arguments == item["expected_arguments"],
+            "error": error, "attempts": 1, "elapsed_seconds": time.monotonic() - started,
+            "raw_output": text,
+        })
+        report = _build_report(model_name, results, _dataset_digest(cases))
+        report["backend"] = "mlx"
+        report["model_path"] = str(model_path.resolve())
+        report["adapter_path"] = str(adapter_path.resolve()) if adapter_path else None
+        report["data_sha256"] = hashlib.sha256(data.read_bytes()).hexdigest()
+        write_report(output, report)
+        print(f"{item['id']}: {'PASS' if results[-1]['arguments_correct'] else 'FAIL'}", flush=True)
+        mx.clear_cache()
+    return report
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    prep = sub.add_parser("prepare")
+    prep.add_argument("source", type=Path)
+    prep.add_argument("destination", type=Path)
+    prep.add_argument("--data", type=Path, required=True)
+    check = sub.add_parser("evaluate")
+    check.add_argument("data", type=Path)
+    check.add_argument("--model", type=Path, required=True)
+    check.add_argument("--output", type=Path, required=True)
+    check.add_argument("--adapter", type=Path)
+    args = parser.parse_args()
+    if args.command == "prepare":
+        result = prepare(args.source, args.destination, args.data)
+    else:
+        if args.output.exists():
+            parser.error("output already exists; choose a fresh evaluation path")
+        result = evaluate(args.data, args.model, args.output, args.adapter)
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    main()
