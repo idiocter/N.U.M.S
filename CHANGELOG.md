@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Replaced the ambiguous legacy device-permission flag with a real Accessibility window read, classified native errors, and preserved preflight evidence in task reports.
+
 - Added an explicit `--allow-device` execution policy and a separate bundled TextEdit suite.
 - Added scoped UI tool dispatch, observed-element targeting, before/after document/window snapshots, and fixture-only cleanup.
 - Added application-text, saved-document, window-state, and observed-action verifiers, plus blocked readiness reporting and device evidence in dashboards.

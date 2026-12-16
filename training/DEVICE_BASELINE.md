@@ -1,5 +1,22 @@
 # Device harness readiness: 2026-12-16
 
+## Diagnostic correction
+
+The original probe below used the legacy `UI elements enabled` property.
+Its `false` response alone did not establish that a particular terminal lacked
+Accessibility permission. The harness now performs a real Accessibility window
+read and reports a classified reason plus the original native error.
+
+The updated probe from this chat's execution context returns
+`accessibility_denied` and the explicit macOS error
+`osascript is not allowed assistive access. (-1728)`.
+The user's Ghostty output was from the original probe; its actual Accessibility
+read result has not yet been established. Permissions for that launch context
+must be checked by running the updated `device-check` there.
+
+Blocked case reports now retain the full readiness diagnostic under
+`device.preflight`.
+
 The harness now supports two opt-in TextEdit device tasks:
 
 1. Inspect, replace text, save, and verify application text and disk contents.

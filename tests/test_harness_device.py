@@ -56,7 +56,7 @@ class Desktop:
         self.commands.append(command)
         script = command[2]
         if script == PREFLIGHT:
-            output = "true"
+            output = "AX_READ_OK:1"
         elif script == OPEN:
             self.path = Path(command[3])
             self.opened = True
@@ -111,7 +111,10 @@ def test_unsupported_platform_reports_actionable_block(monkeypatch):
 def test_disabled_accessibility_is_not_a_model_failure(tmp_path, monkeypatch):
     monkeypatch.setattr("nums.harness_device.platform.system", lambda: "Darwin")
     monkeypatch.setattr("nums.harness_device._run",
-                        lambda *a, **k: json.dumps({"exit_code": 0, "output": "false"}))
+                        lambda *a, **k: json.dumps({
+                            "exit_code": 1,
+                            "output": "osascript is not allowed assistive access. (-1728)",
+                        }))
     class NoModel:
         def chat(self, *args):
             pytest.fail("blocked device task reached model")
@@ -310,7 +313,7 @@ def test_comparison_rejects_different_device_policy():
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="AppleScript compiler is macOS-only")
 def test_native_fixture_scripts_compile(tmp_path):
-    for name, script in (("open", OPEN), ("snapshot", SNAPSHOT), ("close", CLOSE)):
+    for name, script in (("preflight", PREFLIGHT), ("open", OPEN), ("snapshot", SNAPSHOT), ("close", CLOSE)):
         source = tmp_path / f"{name}.applescript"
         source.write_text(script)
         result = subprocess.run(
@@ -318,3 +321,26 @@ def test_native_fixture_scripts_compile(tmp_path):
             capture_output=True, text=True, timeout=15,
         )
         assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(("result", "reason"), [
+    ({"exit_code": 0, "output": "AX_READ_OK:1"}, "accessibility_read_succeeded"),
+    ({"exit_code": 0, "output": "AX_READ_OK:0"}, "accessibility_read_succeeded"),
+    ({"exit_code": 1, "output": "osascript is not allowed assistive access (-1728)"}, "accessibility_denied"),
+    ({"exit_code": 1, "output": "Not authorized to send Apple events (-1743)"}, "automation_denied"),
+    ({"exit_code": None, "error": "Command timed out after 5 seconds"}, "probe_timeout"),
+    ({"exit_code": 1, "output": "No frontmost application process in this desktop session"}, "no_desktop"),
+    ({"exit_code": 0, "output": "false"}, "probe_failed"),
+])
+def test_preflight_classifies_actual_read_results(monkeypatch, result, reason):
+    monkeypatch.setattr("nums.harness_device.platform.system", lambda: "Darwin")
+    monkeypatch.setattr("nums.harness_device._run", lambda *a, **k: json.dumps(result))
+    readiness = device_preflight()
+    assert readiness["reason"] == reason
+    assert readiness["ready"] is (reason == "accessibility_read_succeeded")
+    assert readiness["probe"] == result
+
+
+def test_preflight_does_not_use_legacy_global_switch():
+    assert "UI elements enabled" not in PREFLIGHT
+    assert "name of every window" in PREFLIGHT

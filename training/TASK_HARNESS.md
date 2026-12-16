@@ -212,7 +212,14 @@ Accessibility, and approve Automation access to System Events and TextEdit.
 The harness does not change permissions itself.
 
 `device-check` performs a bounded native readiness probe without contacting
-Ollama. It exits 2 with an actionable message when prerequisites are missing.
+Ollama. It performs an actual Accessibility window read, returning only a count
+rather than private window titles. It does not rely on the legacy global
+`UI elements enabled` property. Successful reads include
+`reason: accessibility_read_succeeded`; failures distinguish
+`accessibility_denied`, `automation_denied`, `probe_timeout`,
+`no_desktop`, and unexpected `probe_failed` results while preserving the native
+error in `probe`. An unfamiliar error is not automatically labeled a permission
+denial. It exits 2 when the readiness check fails.
 A device run blocked by permission/setup issues still saves private reports:
 cases are labeled `blocked`, have zero model calls, and count as unsuccessful.
 These are not evidence that a model failed a UI task. Device execution is

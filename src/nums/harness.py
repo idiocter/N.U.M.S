@@ -407,6 +407,7 @@ def run_case(
             if result is not None:
                 result["device"] = {
                     "app": "TextEdit", "document": str(session.path),
+                    "preflight": session.readiness,
                     "before": session.before, "observations": session.observations, "cleanup": cleanup,
                 }
                 if not cleanup["ok"]:

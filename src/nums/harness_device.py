@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,12 @@ DEVICE_TOOLS = {
 }
 DEVICE_CHECKS = {"app_text_equals", "document_saved", "window_size", "window_minimized", "device_action"}
 
-PREFLIGHT = 'tell application "System Events" to get UI elements enabled'
+PREFLIGHT = """tell application "System Events"
+    set frontApps to application processes whose frontmost is true
+    if (count of frontApps) is 0 then error "No frontmost application process in this desktop session"
+    set windowNames to name of every window of item 1 of frontApps
+    return "AX_READ_OK:" & (count of windowNames as text)
+end tell"""
 
 OPEN = """on run argv
     set targetPath to item 1 of argv
@@ -99,16 +105,37 @@ class DeviceBlocked(RuntimeError):
 def device_preflight() -> dict[str, Any]:
     if platform.system() != "Darwin":
         return {"ready": False, "detail": "Device tasks require a logged-in macOS desktop"}
-    result = json.loads(_run(["osascript", "-e", PREFLIGHT], timeout=5))
-    if result.get("exit_code") == 0 and result.get("output", "").strip() == "true":
-        return {"ready": True, "detail": "Accessibility is enabled; TextEdit Automation is checked during fixture setup"}
+    try:
+        result = json.loads(_run(["osascript", "-e", PREFLIGHT], timeout=5))
+    except OSError as exc:
+        return {"ready": False, "reason": "probe_unavailable", "detail": f"Cannot run osascript: {exc}"}
+    if result.get("exit_code") == 0 and re.fullmatch(r"AX_READ_OK:[0-9]+", result.get("output", "").strip()):
+        return {
+            "ready": True, "reason": "accessibility_read_succeeded",
+            "detail": "A real Accessibility window read succeeded; TextEdit Automation is checked during fixture setup",
+            "probe": result,
+        }
+    native = result.get("output") or result.get("error") or "Unexpected Accessibility response"
+    lowered = native.lower()
+    if "assistive access" in lowered or "-25211" in lowered:
+        reason = "accessibility_denied"
+        action = "Enable Accessibility for the app launching this command."
+    elif "-1743" in lowered or "not authorized to send apple events" in lowered:
+        reason = "automation_denied"
+        action = "Allow the launching app to automate System Events under Privacy & Security > Automation."
+    elif result.get("exit_code") is None and "timed out" in lowered:
+        reason = "probe_timeout"
+        action = "Check for an unanswered macOS permission dialog and retry from a logged-in desktop."
+    elif "no frontmost application" in lowered:
+        reason = "no_desktop"
+        action = "Run the command in a logged-in interactive macOS desktop session."
+    else:
+        reason = "probe_failed"
+        action = "Inspect the native error below; this result alone does not establish a permission denial."
     return {
         "ready": False,
-        "detail": (
-            "Allow the app launching NUMS in System Settings > Privacy & Security > "
-            "Accessibility, and allow Automation for System Events and TextEdit. "
-            "Rerun nums-harness device-check from a logged-in desktop."
-        ),
+        "reason": reason,
+        "detail": f"{action} Native result: {native}",
         "probe": result,
     }
 
@@ -122,11 +149,13 @@ class DeviceSession:
         self.inspected = False
         self.targets: list[tuple[str, str, str, str]] = []
         self.before: dict[str, Any] | None = None
+        self.readiness: dict[str, Any] | None = None
         self.observations: list[dict[str, Any]] = []
         self.mac = MacTools()
 
     def setup(self) -> dict[str, Any]:
         ready = device_preflight()
+        self.readiness = ready
         if not ready["ready"]:
             raise DeviceBlocked(ready["detail"])
         result = json.loads(_run(["osascript", "-e", OPEN, str(self.path), self.path.name], timeout=10))
