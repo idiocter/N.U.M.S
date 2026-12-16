@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added an explicit `--allow-device` execution policy and a separate bundled TextEdit suite.
+- Added scoped UI tool dispatch, observed-element targeting, before/after document/window snapshots, and fixture-only cleanup.
+- Added application-text, saved-document, window-state, and observed-action verifiers, plus blocked readiness reporting and device evidence in dashboards.
+- Added native AppleScript compilation and automated device-boundary regression tests; live UI execution is currently blocked by missing Accessibility permission.
+
 - Corrected task execution with scoped prompts, deterministic generation, and thinking disabled for harness requests.
 - Added validated test-fixture selectors, source-aware edit recovery, and fresh repair conversations while retaining all attempt transcripts.
 - Prefer installed Qwen 3 for harness CLI runs unless the user selects a model; normal NUMS defaults remain unchanged.

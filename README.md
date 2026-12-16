@@ -347,6 +347,9 @@ uv run nums-harness validate
 uv run nums-harness run --category files
 uv run nums-harness run --case follow-up-note
 uv run nums-harness run --allow-code
+uv run nums-harness device-check
+uv run nums-harness validate --device-suite
+uv run nums-harness run --device-suite --allow-device
 ```
 
 Each run creates fresh workspaces and a private `report.json` plus an offline
@@ -365,6 +368,14 @@ overrides that choice. It uses temperature 0, thinking disabled, focused task
 instructions, and fresh repair contexts. Two live Qwen 3 runs verified all six
 starter tasks after these fixes. These are small synthetic task results, not
 a guarantee for arbitrary requests.
+
+Device tasks are separate opt-in TextEdit benchmarks. They control only a
+harness-created document window, inspect before/after actions, verify UI and
+saved-file outcomes, and close only the fixture document afterward. They require
+a logged-in macOS desktop plus Accessibility and Automation permissions.
+Missing permissions are reported as `blocked` with zero model actions.
+The initial tasks cover typing/replacing text, saving, resizing, minimizing,
+restoring, and focusing a window. See [device test status](training/DEVICE_BASELINE.md).
 
 Python verification requires `--allow-code` because it executes fixture and
 model-edited Python with your user permissions. Workspace restrictions on file

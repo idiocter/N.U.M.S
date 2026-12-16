@@ -54,9 +54,9 @@ list. Follow-up prompts inside that task share the conversation. The runner
 never uses your configured conversation history or trace file.
 
 File tools resolve relative paths inside the task workspace and reject paths
-outside it and symlink components. App controls, arbitrary shell, clipboard,
-notifications, and other personal Mac actions are not offered by this harness.
-The normal NUMS runtime retains its own tools.
+outside it and symlink components. App controls are available through separate
+opt-in device fixtures described below. Arbitrary shell, clipboard,
+notifications, and personal documents are not exposed by the device suite.
 
 Python execution is opt-in through `--allow-code`. This includes both a
 model-requested `run_python_tests` call and final Python verification.
@@ -163,6 +163,67 @@ tests the model selects during execution.
 | `reply_contains` | `text` | Case-insensitive substring across replies |
 | `tool_used` | `tool` | Offered tool returned without an error |
 | `python_tests` | `path` | Original fixture's unittest discovery succeeds with at least one test |
+| `app_text_equals` | `text` | Actual fixture document text matches exactly |
+| `document_saved` | — | Fixture document has no unsaved changes |
+| `window_size` | `width`, `height` | Observed window dimensions match within 8 pixels |
+| `window_minimized` | boolean `state` | Observed minimization state matches |
+| `device_action` | `tool`, `arguments` | Scoped action succeeded with a post-action snapshot |
+
+## Device control
+
+The device suite is separate from the default six file/coding tasks:
+
+```bash
+uv run nums-harness validate --device-suite
+uv run nums-harness device-check
+uv run nums-harness run --device-suite --allow-device --model qwen3:1.7b
+```
+
+The first two tasks use dedicated TextEdit plain-text fixture documents.
+One replaces document text, saves it, and verifies both application text and
+on-disk contents. The other resizes a window, minimizes it, restores it, and
+checks geometry, state, action history, and preserved text.
+
+Only a `TextEdit` fixture app and a root-level `NUMS-Harness-*.txt` fixture
+are currently supported. For a custom suite add
+`"device": {"app": "TextEdit", "document": "NUMS-Harness-Custom.txt"}` to
+a case and include that document in `files`. Device cases offer UI tools only;
+direct file writes and shell commands cannot satisfy UI tasks.
+
+Supported controls include app/window focus, UI and focused-element inspection,
+document text-area clicking, typing and replacement, window movement/resizing,
+minimize/restore, and limited menu/keyboard actions. The only permitted shortcuts
+are Command-S and Command-A; the only menu actions are File > Save and
+Edit > Select All. The fixture must be the front window for text and menu actions.
+Clicking or typing requires a role/index or label previously returned by
+`inspect_app_ui`; action changes invalidate that inspection.
+
+The runner opens its own fixture document and refuses a pre-existing document
+with the same title. Every UI action checks the exact app/window identity and
+captures document/window state before and after. It records a final verification
+and closes only the fixture document by its exact file path, even after an
+interruption. A cleanup failure invalidates the task's pass and is recorded for
+inspection. Unsaved fixture changes are discarded on cleanup; saved files remain
+in the run directory. Existing personal documents are not closed or edited.
+
+The suite requires a logged-in macOS desktop. Enable the app launching NUMS
+(for example your terminal or Codex) under System Settings > Privacy & Security >
+Accessibility, and approve Automation access to System Events and TextEdit.
+The harness does not change permissions itself.
+
+`device-check` performs a bounded native readiness probe without contacting
+Ollama. It exits 2 with an actionable message when prerequisites are missing.
+A device run blocked by permission/setup issues still saves private reports:
+cases are labeled `blocked`, have zero model calls, and count as unsuccessful.
+These are not evidence that a model failed a UI task. Device execution is
+disabled unless `--allow-device` is supplied; `--allow-code` does not enable it.
+Comparison rejects runs with different device-execution policies.
+
+These controls operate a real desktop. Workspace checks and app/window guards
+are operational protections, not an OS sandbox. Device tasks must be trusted.
+The starter suite does not establish support for arbitrary apps or full control
+of macOS settings. See [the device baseline](DEVICE_BASELINE.md) for the actual
+live readiness result.
 
 File-content verification refuses files larger than 2 MB. Use `python_tests`
 for behavioral coding checks rather than relying only on source substrings.

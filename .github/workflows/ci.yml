@@ -35,4 +35,5 @@ jobs:
       - run: uv run nums --print-service
       - run: uv run nums-harness --help
       - run: uv run nums-harness validate
+      - run: uv run nums-harness validate --device-suite
       - run: uv build
