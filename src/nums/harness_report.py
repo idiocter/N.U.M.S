@@ -47,14 +47,19 @@ def dashboard(report: dict[str, Any]) -> str:
         ) or "<p>No tools called.</p>"
         replies = "".join(f"<p>{escape(reply)}</p>" for reply in case["replies"])
         error = f"<pre class='bad'>{escape(case['error'])}</pre>" if case["error"] else ""
+        device = (
+            "<details><summary>Device fixture · before/after and cleanup</summary><pre>"
+            + escape(json.dumps(case["device"], ensure_ascii=False, indent=2)) + "</pre></details>"
+        ) if case.get("device") else ""
+        label = "BLOCKED" if case["status"] == "blocked" else ("PASS" if case["passed"] else "FAIL")
         rows.append(
             f"<article data-state='{'pass' if case['passed'] else 'fail'}'>"
             f"<header><div><span class='eyebrow'>{escape(case['category'])}</span>"
             f"<h2>{escape(case['id'])}</h2></div>"
-            f"<b class='pill {'ok' if case['passed'] else 'bad'}'>{'PASS' if case['passed'] else 'FAIL'}</b></header>"
+            f"<b class='pill {'ok' if case['passed'] else 'bad'}'>{label}</b></header>"
             f"<p class='muted'>{case['elapsed_seconds']:.1f}s · {case['steps']} model steps · "
             f"{case['tool_calls']} tool calls · {case.get('repairs', 0)} repairs · "
-            f"{escape(case['status'])}</p>{error}"
+            f"{escape(case['status'])}</p>{error}{device}"
             f"<details><summary>Verification · {sum(check['passed'] for check in case['checks'])}"
             f"/{len(case['checks'])}</summary><ul>{checks}</ul></details>"
             f"<details><summary>Assistant replies</summary>{replies}</details>"

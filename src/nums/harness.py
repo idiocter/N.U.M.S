@@ -18,6 +18,7 @@ from typing import Any, Callable
 
 from .agent import Agent, ChatClient
 from .config import Settings
+from .harness_device import DEVICE_CHECKS, DEVICE_TOOLS, DeviceBlocked, DeviceSession, device_preflight
 from .harness_suite import PATH_KEYS, load_suite, suite_digest, validate_suite
 from .ollama import OllamaClient, OllamaError
 from .tools import TOOL_SCHEMAS, MacTools, _bounded_run, _schema
@@ -126,6 +127,7 @@ class CaseTools:
     ) -> None:
         self.root, self.case, self.limits, self.deadline = root, case, limits, deadline
         self.allow_code = allow_code
+        self.device: DeviceSession | None = None
         self.events: list[dict[str, Any]] = []
         self.mac = MacTools()
 
@@ -142,7 +144,12 @@ class CaseTools:
                 raise ValueError(f"tool is not available in this task: {name}")
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be an object")
-            if name == "run_python_tests":
+            if name in DEVICE_TOOLS:
+                if self.device is None:
+                    raise ValueError("device execution requires --allow-device and a fixture")
+                result, before, after = self.device.execute(name, args)
+                event.update(before_ui=before, after_ui=after)
+            elif name == "run_python_tests":
                 if not self.allow_code:
                     raise ValueError("Python execution requires --allow-code")
                 if set(args) - {"path", "test_files"} or ("path" in args and "test_files" in args):
@@ -181,7 +188,7 @@ class CaseTools:
                                 "corrected source, preserving unrelated functions and real newlines."
                             )
                             result = json.dumps(parsed)
-        except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, DeviceBlocked, subprocess.TimeoutExpired) as exc:
             result = json.dumps({"error": f"{type(exc).__name__}: {exc}"})
         event.update(result=result, elapsed_seconds=time.monotonic() - started)
         return result
@@ -222,14 +229,36 @@ def _failure_status(exc: BaseException, deadline: float) -> str:
 
 def verify(
     root: Path, case: dict[str, Any], replies: list[str], events: list[dict[str, Any]],
-    deadline: float, *, allow_code: bool,
+    deadline: float, *, allow_code: bool, device: DeviceSession | None = None,
 ) -> list[dict[str, Any]]:
     outcomes = []
     for check in case["checks"]:
         passed, detail = False, ""
         try:
             kind = check["kind"]
-            if kind == "reply_contains":
+            if kind in DEVICE_CHECKS:
+                if device is None:
+                    raise ValueError("device verifier has no active fixture")
+                if kind == "device_action":
+                    passed = any(
+                        event["tool"] == check["tool"]
+                        and all(event["arguments"].get(key) == value for key, value in check["arguments"].items())
+                        and event.get("after_ui") is not None
+                        and (
+                            check["tool"] != "set_app_window_minimized"
+                            or "state" not in check["arguments"]
+                            or event["after_ui"].get("minimized") is (check["arguments"]["state"] == "on")
+                        )
+                        and not (
+                            isinstance(parsed := _json_result(event.get("result", "{}")), dict)
+                            and ("error" in parsed or parsed.get("exit_code", 0) != 0)
+                        )
+                        for event in events
+                    )
+                    detail = "checked scoped UI action and post-action snapshot"
+                else:
+                    passed, detail = device.check(check)
+            elif kind == "reply_contains":
                 passed = check["text"].casefold() in "\n".join(replies).casefold()
                 detail = "checked assistant replies"
             elif kind == "tool_used":
@@ -257,24 +286,20 @@ def verify(
                     text = path.read_text(encoding="utf-8")
                     passed = text == check["text"] if kind == "file_equals" else check["text"] in text
                 detail = f"checked workspace path: {check['path']}"
-        except (OSError, ValueError, OllamaError, subprocess.TimeoutExpired) as exc:
+        except (OSError, ValueError, OllamaError, DeviceBlocked, subprocess.TimeoutExpired) as exc:
             detail = f"{type(exc).__name__}: {exc}"
         outcomes.append({**check, "passed": passed, "detail": detail})
     return outcomes
 
 
-def run_case(
+def _run_case(
     case: dict[str, Any], root: Path, settings: Settings, limits: Limits,
-    client: ChatClient, *, allow_code: bool,
+    client: ChatClient, *, allow_code: bool, device: DeviceSession | None = None,
 ) -> dict[str, Any]:
-    root.mkdir(mode=0o700)
-    for name, text in case.get("files", {}).items():
-        path = workspace_path(root, name)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
     started = time.monotonic()
     deadline = started + limits.seconds
     tools = CaseTools(root, case, limits, deadline, allow_code=allow_code)
+    tools.device = device
     budget_client = CaseClient(client, limits, deadline)
     schemas = [schema for schema in TOOL_SCHEMAS if schema["function"]["name"] in case["tools"]]
     if "run_python_tests" in case["tools"]:
@@ -284,6 +309,14 @@ def run_case(
         client=budget_client, tools=tools, tool_schemas=schemas,
     )
     agent.system_message["content"] = task_prompt(root, case)
+    if device:
+        agent.system_message["content"] = (
+            "You are NUMS controlling a dedicated TextEdit fixture. Use the offered UI tools. "
+            "Inspect the app UI before typing, use its observed AXTextArea index, and verify after actions. "
+            "Save with press_app_key key=s modifiers=command. Use the exact app and window below. "
+            "Preserve unrelated windows and documents.\n"
+            + json.dumps({"app": "TextEdit", "window": device.window, "before": device.before})
+        )
     replies: list[str] = []
     error = None
     status = "completed"
@@ -297,7 +330,7 @@ def run_case(
         error = f"{type(exc).__name__}: {exc}"
     except KeyboardInterrupt:
         status, error = "interrupted", "Request interrupted; partial actions may have executed"
-    checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code)
+    checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code, device=device)
     repairs = 0
     conversations = []
     if error is None:
@@ -319,7 +352,7 @@ def run_case(
                 ))
                 if time.monotonic() > deadline:
                     raise BudgetExceeded("task time budget exhausted")
-                checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code)
+                checks = verify(root, case, replies, tools.events, deadline, allow_code=allow_code, device=device)
         except (OllamaError, OSError, ValueError) as exc:
             status = _failure_status(exc, deadline)
             error = f"{type(exc).__name__}: {exc}"
@@ -337,14 +370,60 @@ def run_case(
     }
 
 
+def run_case(
+    case: dict[str, Any], root: Path, settings: Settings, limits: Limits,
+    client: ChatClient, *, allow_code: bool, allow_device: bool = False,
+) -> dict[str, Any]:
+    root.mkdir(mode=0o700)
+    for name, text in case.get("files", {}).items():
+        path = workspace_path(root, name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    session = DeviceSession(root, case["device"]) if case.get("device") else None
+    result: dict[str, Any] | None = None
+    try:
+        if session:
+            try:
+                if not allow_device:
+                    raise DeviceBlocked("device execution requires --allow-device")
+                session.setup()
+            except (OSError, ValueError, DeviceBlocked) as exc:
+                result = {
+                    "id": case["id"], "category": case["category"], "workspace": str(root),
+                    "passed": False, "status": "blocked", "error": str(exc),
+                    "replies": [], "events": [], "messages": [], "conversations": [],
+                    "steps": 0, "tool_calls": 0, "elapsed_seconds": 0, "repairs": 0,
+                    "checks": [{**check, "passed": False, "detail": str(exc)} for check in case["checks"]],
+                }
+                return result
+        result = _run_case(case, root, settings, limits, client, allow_code=allow_code, device=session)
+        return result
+    finally:
+        if session:
+            try:
+                cleanup = session.close()
+            except (OSError, ValueError, DeviceBlocked) as exc:
+                cleanup = {"ok": False, "detail": str(exc)}
+            if result is not None:
+                result["device"] = {
+                    "app": "TextEdit", "document": str(session.path),
+                    "before": session.before, "observations": session.observations, "cleanup": cleanup,
+                }
+                if not cleanup["ok"]:
+                    result["passed"] = False
+                    result["error"] = (result.get("error") or "") + " Fixture cleanup failed; inspect device.cleanup."
+
+
 def run_suite(
     suite: dict[str, Any], output: Path, settings: Settings, limits: Limits = Limits(),
-    *, allow_code: bool = False,
+    *, allow_code: bool = False, allow_device: bool = False,
     client_factory: Callable[[], ChatClient] | None = None,
 ) -> dict[str, Any]:
     from .harness_report import save_report
 
     validate_suite(suite)
+    if not allow_device and any(case.get("device") for case in suite["cases"]):
+        raise ValueError("suite controls real apps; pass --allow-device")
     if not allow_code and any(
         "run_python_tests" in case["tools"]
         or any(check["kind"] == "python_tests" for check in case["checks"])
@@ -367,12 +446,13 @@ def run_suite(
         "python": sys.version.split()[0],
         "limits": {"steps": limits.steps, "tool_calls": limits.tool_calls,
                    "seconds": limits.seconds, "repairs": limits.repairs},
-        "allow_code": allow_code, "cases": [], "status": "running",
+        "allow_code": allow_code, "allow_device": allow_device, "cases": [], "status": "running",
     }
     def checkpoint() -> None:
         report["total"] = len(suite["cases"])
         report["completed"] = len(report["cases"])
         report["passed"] = sum(case["passed"] for case in report["cases"])
+        report["blocked"] = sum(case["status"] == "blocked" for case in report["cases"])
         report["accuracy"] = report["passed"] / report["total"]
         report["by_category"] = {
             category: {
@@ -387,12 +467,14 @@ def run_suite(
     checkpoint()
     try:
         for case in suite["cases"]:
-            result = run_case(case, output / case["id"], settings, limits, factory(), allow_code=allow_code)
+            result = run_case(case, output / case["id"], settings, limits, factory(),
+                              allow_code=allow_code, allow_device=allow_device)
             report["cases"].append(result)
             checkpoint()
             if result["status"] == "interrupted":
                 raise KeyboardInterrupt
-            print(f"{case['id']}: {'PASS' if result['passed'] else 'FAIL'} ({result['elapsed_seconds']:.1f}s)", flush=True)
+            label = "BLOCKED" if result["status"] == "blocked" else ("PASS" if result["passed"] else "FAIL")
+            print(f"{case['id']}: {label} ({result['elapsed_seconds']:.1f}s)", flush=True)
     except KeyboardInterrupt:
         report["status"] = "interrupted"
         checkpoint()
@@ -429,6 +511,8 @@ def compare_runs(baseline: Any, candidate: Any) -> dict[str, Any]:
         return result
 
     before, after = cases(baseline), cases(candidate)
+    if baseline.get("allow_device", False) != candidate.get("allow_device", False):
+        raise ValueError("task runs must have the same allow_device")
     for field in ("suite_digest", "limits", "allow_code"):
         if baseline.get(field) is None or candidate.get(field) != baseline[field]:
             raise ValueError(f"task runs must have the same {field}")
@@ -465,10 +549,12 @@ def select_model(settings: Settings, requested: str | None) -> Settings:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["list", "validate", "run", "compare"])
+    parser.add_argument("command", choices=["list", "validate", "run", "compare", "device-check"])
     parser.add_argument("--baseline", type=Path, help="Baseline task report for compare")
     parser.add_argument("--candidate", type=Path, help="Candidate task report for compare")
     parser.add_argument("--suite", type=Path, help="Custom suite JSON; defaults to bundled tasks")
+    parser.add_argument("--device-suite", action="store_true", help="Use bundled opt-in TextEdit tasks")
+    parser.add_argument("--allow-device", action="store_true", help="Allow scoped control of real TextEdit fixture windows")
     parser.add_argument("--category", help="Run only one category")
     parser.add_argument("--case", action="append", dest="case_ids", help="Select a case id; repeat to select several")
     parser.add_argument("--model", help="Override model; otherwise prefer installed qwen3:1.7b unless NUMS_MODEL is set")
@@ -481,6 +567,12 @@ def main() -> None:
                         help="Allow Python tests to execute with your user permissions (not an OS sandbox)")
     args = parser.parse_args()
     try:
+        if args.command == "device-check":
+            ready = device_preflight()
+            print(json.dumps(ready, indent=2))
+            if not ready["ready"]:
+                raise SystemExit(2)
+            return
         if args.command == "compare":
             if not args.baseline or not args.candidate:
                 parser.error("compare requires --baseline and --candidate report paths")
@@ -492,7 +584,11 @@ def main() -> None:
             if not result["eligible"]:
                 raise SystemExit(1)
             return
-        suite = load_suite(args.suite)
+        if args.device_suite and args.suite:
+            parser.error("--device-suite and --suite cannot be combined")
+        suite = load_suite(
+            Path(__file__).with_name("harness_device_tasks.json") if args.device_suite else args.suite
+        )
         if args.case_ids:
             missing = set(args.case_ids) - {case["id"] for case in suite["cases"]}
             if missing:
@@ -513,7 +609,8 @@ def main() -> None:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S.%fZ")
         output = args.out or Path("training/runs") / f"tasks-{stamp}"
         print(f"Task model: {settings.model} · temperature 0 · thinking disabled", flush=True)
-        report = run_suite(suite, output, settings, limits, allow_code=args.allow_code)
+        report = run_suite(suite, output, settings, limits,
+                           allow_code=args.allow_code, allow_device=args.allow_device)
         print(f"Verified {report['passed']}/{report['total']} tasks. Dashboard: {output.absolute() / 'index.html'}")
         if report["passed"] != report["total"]:
             raise SystemExit(1)
