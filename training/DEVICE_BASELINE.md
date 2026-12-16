@@ -1,6 +1,41 @@
 # Device harness readiness: 2026-12-16
 
-## Diagnostic correction
+## Latest user-run evidence and fixture-open fix
+
+The user's updated Ghostty readiness check succeeded with `AX_READ_OK:1`.
+The subsequent `training/runs/tasks-20261216T022830.455638Z/report.json`
+recorded both TextEdit tasks as **blocked during fixture setup**, before any
+model calls: `Could not open fixture: Command timed out after 10 seconds`.
+
+TextEdit's visible alert explained that it could not open the harness document
+because it did not have permission. Opening the same fixture using Launch
+Services (`open -a TextEdit <exact-path>`) visibly succeeded. The harness now uses
+this normal file-opening route instead of a raw AppleScript POSIX-file open.
+
+Setup records native results and elapsed times for existing-document checks,
+Launch Services opening, exact-path document readiness, and initial inspection.
+Paths are canonicalized because TextEdit reports `/private/var` for `/var`
+aliases. Partial opens trigger exact-path cleanup even when readiness times out;
+case timing includes setup and cleanup. Existing fixture documents are still
+refused before opening, without attempting to close them.
+
+A separate native smoke check successfully guarded, opened, identified, and
+closed a dedicated fixture using the updated scripts. Its Accessibility snapshot
+was denied in this chat's shell context (`-25211`). The computer-use tool also
+refused access to Ghostty, so the full model-driven suite could not be rerun in
+the user's authorized terminal here. No live device pass rate is claimed.
+
+All **928 automated tests** pass, including native AppleScript compilation and
+regressions for partial-open cleanup, pre-existing documents, path aliases, and
+retained startup evidence. Run the final live check in the same Ghostty terminal
+where `device-check` succeeded:
+
+```bash
+cd ~/Documents/Projects/NUMS
+uv run nums-harness run --device-suite --allow-device --model qwen3:1.7b
+```
+
+## Earlier diagnostic correction (historical)
 
 The original probe below used the legacy `UI elements enabled` property.
 Its `false` response alone did not establish that a particular terminal lacked
@@ -10,9 +45,8 @@ read and reports a classified reason plus the original native error.
 The updated probe from this chat's execution context returns
 `accessibility_denied` and the explicit macOS error
 `osascript is not allowed assistive access. (-1728)`.
-The user's Ghostty output was from the original probe; its actual Accessibility
-read result has not yet been established. Permissions for that launch context
-must be checked by running the updated `device-check` there.
+At that point the user's Ghostty output was from the original probe. The later
+successful updated probe and fixture-open failure are documented above.
 
 Blocked case reports now retain the full readiness diagnostic under
 `device.preflight`.
@@ -22,7 +56,7 @@ The harness now supports two opt-in TextEdit device tasks:
 1. Inspect, replace text, save, and verify application text and disk contents.
 2. Resize, minimize, restore, focus, and verify window state and preserved text.
 
-## What was actually tested
+## Earlier checks (before the fixture-open fix)
 
 - Automated OS-boundary tests exercise UI actions, independent verification,
   path/app/window restrictions, observed-element targeting, interruption cleanup,
@@ -42,7 +76,7 @@ Private evidence:
 - `training/runs/device-readiness-dec16/report.json`
 - `training/runs/device-readiness-dec16/index.html`
 
-## Required manual step
+## Original permission setup (already completed in Ghostty)
 
 Enable the app launching NUMS under **System Settings → Privacy & Security →
 Accessibility**. Approve **Automation** access to **System Events** and

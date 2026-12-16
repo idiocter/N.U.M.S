@@ -211,6 +211,13 @@ The suite requires a logged-in macOS desktop. Enable the app launching NUMS
 Accessibility, and approve Automation access to System Events and TextEdit.
 The harness does not change permissions itself.
 
+Fixtures open through macOS Launch Services, followed by a bounded check for the
+exact canonical document path. `device.setup_steps` retains native results and
+timings for startup stages. If setup stalls, check TextEdit for an open-file or
+error dialog; a successful Accessibility probe does not guarantee file opening
+or TextEdit Automation succeeds. Partial opens still attempt fixture-only
+cleanup, and the reported case time includes startup and cleanup.
+
 `device-check` performs a bounded native readiness probe without contacting
 Ollama. It performs an actual Accessibility window read, returning only a count
 rather than private window titles. It does not rely on the legacy global

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Fixed sandboxed TextEdit fixture opening using Launch Services, canonical document paths, bounded document readiness, and cleanup after partial opens. Device reports now retain setup stages and include startup/cleanup time.
+
 - Replaced the ambiguous legacy device-permission flag with a real Accessibility window read, classified native errors, and preserved preflight evidence in task reports.
 
 - Added an explicit `--allow-device` execution policy and a separate bundled TextEdit suite.
