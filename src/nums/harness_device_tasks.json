@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "NUMS device control / TextEdit fixtures",
+  "cases": [
+    {
+      "id": "textedit-replace-save",
+      "category": "device",
+      "device": {"app": "TextEdit", "document": "NUMS-Harness-Replace.txt"},
+      "files": {"NUMS-Harness-Replace.txt": "Original harness text.\n"},
+      "prompts": ["Inspect the dedicated TextEdit fixture window. Replace its document text with exactly NUMS device control verified. followed by a newline, using the inspected AXTextArea. Save the document with Command-S, then inspect it again."],
+      "tools": ["activate_app", "focus_app_window", "inspect_app_ui", "inspect_focused_app_element", "replace_app_text", "press_app_key"],
+      "checks": [
+        {"kind": "app_text_equals", "text": "NUMS device control verified.\n"},
+        {"kind": "document_saved"},
+        {"kind": "file_equals", "path": "NUMS-Harness-Replace.txt", "text": "NUMS device control verified.\n"},
+        {"kind": "device_action", "tool": "replace_app_text", "arguments": {"role": "AXTextArea"}},
+        {"kind": "device_action", "tool": "press_app_key", "arguments": {"key": "s", "modifiers": "command"}}
+      ]
+    },
+    {
+      "id": "textedit-window-control",
+      "category": "device",
+      "device": {"app": "TextEdit", "document": "NUMS-Harness-Window.txt"},
+      "files": {"NUMS-Harness-Window.txt": "Window control fixture.\n"},
+      "prompts": ["Inspect the dedicated TextEdit fixture window. Resize it to 640 by 480 pixels, minimize it, restore it, and focus it again. Inspect the final window. Preserve the document text."],
+      "tools": ["list_app_windows", "activate_app", "focus_app_window", "inspect_app_ui", "resize_app_window", "set_app_window_minimized"],
+      "checks": [
+        {"kind": "window_size", "width": 640, "height": 480},
+        {"kind": "window_minimized", "state": false},
+        {"kind": "app_text_equals", "text": "Window control fixture.\n"},
+        {"kind": "device_action", "tool": "set_app_window_minimized", "arguments": {"state": "on"}},
+        {"kind": "device_action", "tool": "set_app_window_minimized", "arguments": {"state": "off"}}
+      ]
+    }
+  ]
+}

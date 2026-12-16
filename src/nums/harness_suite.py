@@ -8,6 +8,8 @@ import re
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .harness_device import DEVICE_CHECKS, DEVICE_TOOLS
+
 
 PATH_KEYS = {
     "read_file": ("path",), "read_lines": ("path",), "write_file": ("path",),
@@ -17,7 +19,7 @@ PATH_KEYS = {
     "hash_file": ("path",), "copy_path": ("source", "destination"),
     "move_path": ("source", "destination"),
 }
-CHECKS = {"file_equals", "file_contains", "absent", "reply_contains", "tool_used", "python_tests"}
+CHECKS = {"file_equals", "file_contains", "absent", "reply_contains", "tool_used", "python_tests"} | DEVICE_CHECKS
 MAX_SUITE_BYTES = 2_000_000
 
 
@@ -71,9 +73,22 @@ def validate_suite(suite: Any) -> dict[str, Any]:
                 raise ValueError(f"{identifier}: fixture file conflicts with a parent directory")
         tools = case.get("tools")
         if not isinstance(tools, list) or not tools or any(
-            not isinstance(tool, str) or tool not in {*PATH_KEYS, "run_python_tests"} for tool in tools
+            not isinstance(tool, str) or tool not in {*PATH_KEYS, *DEVICE_TOOLS, "run_python_tests"} for tool in tools
         ) or len(tools) != len(set(tools)):
             raise ValueError(f"{identifier}: tools must be a unique supported tool list")
+        device = case.get("device")
+        if device is not None:
+            if not isinstance(device, dict) or device.get("app") != "TextEdit":
+                raise ValueError(f"{identifier}: device fixtures currently support TextEdit only")
+            document = relative_path(device.get("document"))
+            if document not in fixtures or "/" in document or not document.startswith("NUMS-Harness-") or not document.endswith(".txt"):
+                raise ValueError(f"{identifier}: device document must be a NUMS-Harness-*.txt fixture at the workspace root")
+            if len(fixtures[document].encode("utf-8")) > 8000:
+                raise ValueError(f"{identifier}: device fixture must fit within 8000 bytes")
+            if any(tool not in DEVICE_TOOLS for tool in tools):
+                raise ValueError(f"{identifier}: device tasks only offer scoped UI tools")
+        elif any(tool in DEVICE_TOOLS for tool in tools):
+            raise ValueError(f"{identifier}: UI tools require a device fixture")
         checks = case.get("checks")
         if not isinstance(checks, list) or not checks:
             raise ValueError(f"{identifier}: checks cannot be empty")
@@ -84,6 +99,22 @@ def validate_suite(suite: Any) -> dict[str, Any]:
             ):
                 raise ValueError(f"{identifier}: unknown verifier")
             kind = check["kind"]
+            if kind in DEVICE_CHECKS:
+                if device is None:
+                    raise ValueError(f"{identifier}: device verifiers require a device fixture")
+                if kind == "app_text_equals" and not isinstance(check.get("text"), str):
+                    raise ValueError(f"{identifier}: app_text_equals needs text")
+                if kind == "window_minimized" and type(check.get("state")) is not bool:
+                    raise ValueError(f"{identifier}: window_minimized needs a boolean state")
+                if kind == "window_size" and any(
+                    type(check.get(key)) is not int or not 100 <= check[key] <= 10000
+                    for key in ("width", "height")
+                ):
+                    raise ValueError(f"{identifier}: window_size needs bounded integer dimensions")
+                if kind == "device_action" and (
+                    check.get("tool") not in tools or not isinstance(check.get("arguments"), dict)
+                ):
+                    raise ValueError(f"{identifier}: device_action needs an offered tool and argument subset")
             if kind in {"file_equals", "file_contains", "absent"}:
                 relative_path(check.get("path"))
             if kind in {"file_equals", "file_contains", "reply_contains"}:
