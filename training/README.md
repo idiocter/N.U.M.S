@@ -1,5 +1,11 @@
 # NUMS tool-use fine tuning
 
+For the local Qwen3 device-control experiment, see
+[DEVICE_ADAPTATION.md](DEVICE_ADAPTATION.md). It adds observation-conditioned
+multi-turn examples, a pinned MLX environment, a small QLoRA recipe, and a
+read-only base/adapter evaluation. It does not automatically replace NUMS's
+default model.
+
 NUMS currently uses `qwen2.5:1.5b-instruct` through Ollama. This folder provides a synthetic **starter** dataset, a deterministic train/validation/test split, and a read-only tool-call evaluator. The starter examples are for checking the pipeline; they do not establish that a fine-tuned model is better.
 
 ## Check the harness

@@ -1,5 +1,19 @@
 # Device harness readiness: 2026-12-16
 
+## Latest live task result
+
+`training/runs/tasks-20261216T023916.291800Z/report.json` completed with
+**1/2 tasks passed** after the fixture-open fix. Window resize, minimize, restore,
+and text-preservation checks all passed. The text-edit task inspected successfully
+but Qwen selected index `1` while the observed AXTextArea was at `2`. The guard
+correctly rejected that action. Later reads found the fixture missing; the
+report does not establish why it disappeared. Repeated retries exhausted the
+model-step budget. This was no longer a fixture-opening permission failure.
+
+The next model adaptation experiment is documented in
+[DEVICE_ADAPTATION.md](DEVICE_ADAPTATION.md). Its synthetic next-action results
+remain separate from live desktop task success.
+
 ## Latest user-run evidence and fixture-open fix
 
 The user's updated Ghostty readiness check succeeded with `AX_READ_OK:1`.

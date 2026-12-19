@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added an experimental local Qwen3 device LoRA pipeline, observation-conditioned synthetic data, validation-based checkpoint selection, and read-only base/candidate evaluation. Exact synthetic next-actions improved from 34/100 to 47/100, but regressions prevent default-model promotion.
+
 - Fixed sandboxed TextEdit fixture opening using Launch Services, canonical document paths, bounded document readiness, and cleanup after partial opens. Device reports now retain setup stages and include startup/cleanup time.
 
 - Replaced the ambiguous legacy device-permission flag with a real Accessibility window read, classified native errors, and preserved preflight evidence in task reports.
