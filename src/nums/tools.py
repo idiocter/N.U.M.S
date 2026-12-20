@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import difflib
 import hashlib
 import io
 import json
@@ -314,6 +315,32 @@ TOOL_SCHEMAS = [
 ]
 
 
+# Common invented tool verbs mapped to the real tool that performs them.
+TOOL_ALIASES = {
+    "restore": "set_app_window_minimized", "unminimize": "set_app_window_minimized",
+    "minimize": "set_app_window_minimized", "maximize": "set_app_window_fullscreen",
+    "fullscreen": "set_app_window_fullscreen", "type": "type_in_app",
+    "save": "press_app_key", "shortcut": "press_app_key", "keystroke": "press_app_key",
+}
+
+
+def suggest_tools(name: str, available: Any) -> list[str]:
+    """Return up to two real tools that probably match an invented tool name."""
+    names = sorted(str(item) for item in available)
+    words = set(re.split(r"[^a-z]+", str(name).lower()))
+    suggestions = [tool for word, tool in TOOL_ALIASES.items() if word in words and tool in names]
+    for match in difflib.get_close_matches(str(name), names, n=2, cutoff=0.85):
+        if match not in suggestions:
+            suggestions.append(match)
+    return suggestions[:2]
+
+
+def unknown_tool_message(name: str, available: Any) -> str:
+    suggestions = suggest_tools(name, available)
+    hint = f" Did you mean {' or '.join(suggestions)}?" if suggestions else ""
+    return f"Unknown tool: {name}.{hint} Call only the offered tools."
+
+
 def validate_tool_arguments(name: str, args: Any) -> str | None:
     if not isinstance(args, dict):
         return f"{name} arguments must be a JSON object"
@@ -578,7 +605,7 @@ class MacTools:
             "trash_path": self.trash_path,
         }
         if name not in handlers:
-            return json.dumps({"error": f"Unknown tool: {name}"})
+            return json.dumps({"error": unknown_tool_message(name, handlers)})
         validation_error = validate_tool_arguments(name, args)
         if validation_error:
             return json.dumps({"error": validation_error})

@@ -1895,7 +1895,20 @@ def test_copy_path_refuses_pipes_and_leaves_no_destination(tmp_path: Path) -> No
 def test_unknown_tool_name_is_reported_not_raised() -> None:
     result = json.loads(MacTools().execute("format_disk", {}))
 
-    assert result == {"error": "Unknown tool: format_disk"}
+    assert result == {"error": "Unknown tool: format_disk. Call only the offered tools."}
+
+
+def test_invented_restore_tool_points_to_minimized_state_tool() -> None:
+    result = json.loads(MacTools().execute("restore_app_window", {"app": "TextEdit"}))
+
+    assert result["error"].startswith("Unknown tool: restore_app_window. Did you mean set_app_window_minimized")
+
+
+def test_tool_suggestions_use_only_available_tools() -> None:
+    from nums.tools import suggest_tools
+
+    assert suggest_tools("restore_app_window", ["focus_app_window"]) == []
+    assert suggest_tools("read_line", ["read_lines", "read_file"])[0] == "read_lines"
 
 
 def test_find_files_reports_search_failure(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

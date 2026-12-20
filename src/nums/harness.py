@@ -21,7 +21,7 @@ from .config import Settings
 from .harness_device import DEVICE_CHECKS, DEVICE_TOOLS, DeviceBlocked, DeviceSession, device_preflight
 from .harness_suite import PATH_KEYS, load_suite, suite_digest, validate_suite
 from .ollama import OllamaClient, OllamaError
-from .tools import TOOL_SCHEMAS, MacTools, _bounded_run, _schema
+from .tools import TOOL_SCHEMAS, MacTools, _bounded_run, _schema, suggest_tools
 
 
 class BudgetExceeded(OllamaError):
@@ -141,7 +141,9 @@ class CaseTools:
         started = time.monotonic()
         try:
             if name not in self.case["tools"]:
-                raise ValueError(f"tool is not available in this task: {name}")
+                hint = suggest_tools(name, self.case["tools"])
+                suffix = f"; did you mean {' or '.join(hint)}?" if hint else ""
+                raise ValueError(f"tool is not available in this task: {name}{suffix}")
             if not isinstance(args, dict):
                 raise ValueError("tool arguments must be an object")
             if name in DEVICE_TOOLS:
