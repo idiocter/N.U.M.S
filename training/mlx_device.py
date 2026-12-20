@@ -129,14 +129,15 @@ def prepare(source: Path, destination: Path, data: Path) -> dict:
     return stats
 
 
-def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | None) -> dict:
+def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | None,
+             name: str | None = None) -> dict:
     from mlx_lm import generate, load
     from mlx_lm.sample_utils import make_sampler
     import mlx.core as mx
 
     cases = load_cases(data)
     model, tokenizer = load(str(model_path), adapter_path=str(adapter_path) if adapter_path else None)
-    model_name = "nums-device-lora-v1" if adapter_path else "qwen3-1.7b-mlx-4bit-base"
+    model_name = name or ("nums-device-lora-v1" if adapter_path else "qwen3-1.7b-mlx-4bit-base")
     results = []
     for item in cases:
         started = time.monotonic()
@@ -185,6 +186,7 @@ def main() -> None:
     check.add_argument("--model", type=Path, required=True)
     check.add_argument("--output", type=Path, required=True)
     check.add_argument("--adapter", type=Path)
+    check.add_argument("--name", help="Model name recorded in the report")
     note = sub.add_parser("annotate")
     note.add_argument("report", type=Path)
     note.add_argument("--data", type=Path, required=True)
@@ -207,7 +209,7 @@ def main() -> None:
     else:
         if args.output.exists():
             parser.error("output already exists; choose a fresh evaluation path")
-        result = evaluate(args.data, args.model, args.output, args.adapter)
+        result = evaluate(args.data, args.model, args.output, args.adapter, args.name)
     print(json.dumps(result, indent=2))
 
 
