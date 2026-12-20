@@ -50,6 +50,27 @@ paths, `--name nums-device-lora-v2`, and [Modelfile.device-v2](Modelfile.device-
 which also caps a reply at 512 tokens. The default NUMS model is unchanged.
 These are still synthetic next-action scores, not live desktop tasks.
 
+### Ollama export of v2 run a
+
+The run-a adapter is installed as **`nums-device:qwen3-lora-v2`** (Q8_0 GGUF,
+[Modelfile.device-v2](Modelfile.device-v2)). Evaluated through Ollama's chat API
+on the same 100 cases (`training.evaluate --no-think`) it scored **98/100 tool
+choice but only 57/100 exact**: it usually left out `window` after a few steps.
+
+Cause: Ollama re-serializes the arguments of earlier tool calls with **sorted
+keys** (`app, state, window`), while training history kept schema order
+(`app, window, state`). Sending the identical history as text in schema order
+restores `window`; sorting that text reproduces the omission. The GGUF weights
+are fine: the exact training prompt sent with `raw` generation is correct.
+Custom templates cannot reorder keys, and the embedded Jinja template is
+rejected when tools are passed. The v2 builder therefore now renders history
+arguments with sorted keys in every odd-numbered scenario, so a retrained
+adapter sees both orders. **Do not use `nums-device:qwen3-lora-v2` for live
+device runs until it is retrained and re-exported.**
+
+The evaluator also had to send earlier tool-call arguments as JSON objects
+(Ollama rejects JSON strings with HTTP 400), and gained `--no-think`.
+
 ## Version 1
 
 ### Measured result: experimental, not promoted

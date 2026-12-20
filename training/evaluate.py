@@ -37,6 +37,22 @@ def _case_fingerprint(item: dict[str, Any]) -> str:
     ).hexdigest()
 
 
+def _ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Ollama expects tool-call arguments as objects; stored history may hold JSON strings."""
+    converted = []
+    for message in messages:
+        calls = message.get("tool_calls")
+        if isinstance(calls, list):
+            message = {**message, "tool_calls": [
+                {**call, "function": {**call["function"], "arguments": json.loads(call["function"]["arguments"])}}
+                if isinstance(call, dict) and isinstance(call.get("function"), dict)
+                and isinstance(call["function"].get("arguments"), str) else call
+                for call in calls
+            ]}
+        converted.append(message)
+    return converted
+
+
 def _dataset_digest(cases: list[dict[str, Any]]) -> str:
     identities = sorted(
         (item["id"], item.get("case_fingerprint") or _case_fingerprint(item))
@@ -211,6 +227,7 @@ def _resume_cases(
 def evaluate(
     data: Path, model: str, url: str, prior: dict[str, Any] | None = None,
     checkpoint: Path | None = None, retries: int = 0, timeout: float = 180,
+    think: bool | None = None,
 ) -> dict[str, Any]:
     if not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("timeout must be a positive finite number")
@@ -246,13 +263,16 @@ def evaluate(
             if checkpoint:
                 write_report(checkpoint, _build_report(model, cases, dataset_digest))
             continue
-        payload = json.dumps({
+        body: dict[str, Any] = {
             "model": model,
-            "messages": item["messages"][:-1],
+            "messages": _ollama_messages(item["messages"][:-1]),
             "tools": item["tools"],
             "stream": False,
             "options": {"temperature": 0},
-        }).encode()
+        }
+        if think is not None:
+            body["think"] = think
+        payload = json.dumps(body).encode()
         request = urllib.request.Request(
             f"{url.rstrip('/')}/api/chat",
             data=payload,
@@ -376,6 +396,8 @@ def main() -> None:
     parser.add_argument("--url", default="http://127.0.0.1:11434")
     parser.add_argument("--timeout", type=float, default=180, help="Seconds per model request")
     parser.add_argument("--min-accuracy", type=float, help="Fail below this full argument accuracy (0 to 1)")
+    parser.add_argument("--no-think", action="store_true",
+                        help="Send think=false, as the task harness does for Qwen3 models")
     parser.add_argument("--json-out", type=Path, help="Write a detailed JSON report")
     parser.add_argument(
         "--resume", action="store_true",
@@ -412,7 +434,7 @@ def main() -> None:
         report = evaluate(
             args.data, args.model, args.url, prior=prior,
             checkpoint=args.json_out if args.resume else None, retries=args.retries,
-            timeout=args.timeout,
+            timeout=args.timeout, think=False if args.no_think else None,
         )
     except (OSError, ValueError) as exc:
         raise SystemExit(str(exc)) from exc

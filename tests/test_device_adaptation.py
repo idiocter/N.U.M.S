@@ -144,3 +144,20 @@ def test_v2_general_rows_teach_restore_and_optional_arguments():
                            and row["expected_arguments"]["state"] == "off" for row in restore)
     reads = [row for row in rows if row["expected_tool"] == "read_lines"]
     assert all({"start_line", "count"} <= row["expected_arguments"].keys() for row in reads)
+
+
+def test_v2_odd_scenarios_use_sorted_history_arguments(tmp_path):
+    from training.device_adaptation import build_device_data_v2
+
+    build_device_data_v2(tmp_path / "v2")
+    orders = set()
+    for row in load_cases(tmp_path / "v2" / "train.jsonl"):
+        if not row["id"].startswith("device2-train-") or not row["id"].endswith("-restore"):
+            continue
+        history = [json.loads(call["function"]["arguments"])
+                   for message in row["messages"][:-1] for call in message.get("tool_calls", [])]
+        keys = list(history[-1])
+        orders.add(keys == sorted(keys))
+        if int(row["group"][-2:]) % 2:
+            assert keys == sorted(keys)
+    assert orders == {True, False}

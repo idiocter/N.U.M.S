@@ -354,6 +354,17 @@ def general_v2_rows() -> list[dict]:
     return rows
 
 
+def _sort_history_arguments(row: dict) -> dict:
+    """Render earlier tool-call arguments with sorted keys, as Ollama does for chat history."""
+    result = copy.deepcopy(row)
+    for message in result["messages"][:-1]:
+        for call in message.get("tool_calls", []):
+            arguments = json.loads(call["function"]["arguments"])
+            call["function"]["arguments"] = json.dumps(dict(sorted(arguments.items())))
+    result["case_fingerprint"] = _case_fingerprint(result)
+    return result
+
+
 def _rehearse(row: dict, copy_number: int) -> dict:
     """Offer a different small tool subset so the label, not the tool list, is learned."""
     expected = row["expected_tool"]
@@ -374,6 +385,9 @@ def build_device_data_v2(destination: Path) -> dict[str, int]:
     manifest: dict = {"version": 2, "source": "synthetic-v2", "splits": {}}
     for split, count, copies in (("train", 48, 3), ("valid", 6, 1), ("test", 6, 1)):
         rows = [row for n in range(count) for row in scenario_v2(split, n)]
+        if split != "test":
+            # Ollama re-serializes history arguments with sorted keys; teach both orders.
+            rows = [_sort_history_arguments(row) if int(row["group"][-2:]) % 2 else row for row in rows]
         for line in (destination / "general" / f"{split}.jsonl").read_text().splitlines():
             row = json.loads(line)
             for message in row["messages"]:

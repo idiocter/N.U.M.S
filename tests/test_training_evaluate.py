@@ -694,3 +694,17 @@ def test_empty_evaluation_set_exits_without_writing_a_report(
         evaluate_module.main()
 
     assert not report.exists()
+
+
+def test_ollama_history_arguments_become_objects() -> None:
+    from training.evaluate import _ollama_messages
+
+    history = [{"role": "assistant", "content": "", "tool_calls": [
+        {"id": "call_1", "type": "function",
+         "function": {"name": "inspect_app_ui", "arguments": "{\"app\": \"TextEdit\"}"}},
+    ]}, {"role": "user", "content": "hi"}]
+    converted = _ollama_messages(history)
+
+    assert converted[0]["tool_calls"][0]["function"]["arguments"] == {"app": "TextEdit"}
+    assert history[0]["tool_calls"][0]["function"]["arguments"] == "{\"app\": \"TextEdit\"}"
+    assert converted[1] == history[1]
