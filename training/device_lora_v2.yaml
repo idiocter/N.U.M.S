@@ -1,5 +1,6 @@
 # Experimental local adaptation, version 2. Generated inputs and weights remain private.
-# About two passes over the 998 training rows; checkpoints are chosen by validation loss.
+# One pass over the 1,010 training rows. Runs stop at each pass boundary for review;
+# later passes resume with --resume-adapter-file.
 model: training/private/qwen3-device-base
 data: training/private/device-v2-ready
 adapter_path: training/adapters/device-v2
@@ -8,15 +9,15 @@ fine_tune_type: lora
 seed: 42
 num_layers: 16
 batch_size: 1
-iters: 2000
+iters: 1010
 learning_rate: 0.0001
 max_seq_length: 4096
 grad_checkpoint: true
 mask_prompt: true
 steps_per_report: 20
-steps_per_eval: 200
+steps_per_eval: 202
 val_batches: -1
-save_every: 200
+save_every: 202
 lora_parameters:
   rank: 8
   scale: 16.0
