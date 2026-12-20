@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added version 2 device training data (varied wording, finished-task rows, restore phrasing, optional-argument examples) with an unchanged held-out set. The v2 adapter scored 98/100 exact (v1: 47, base: 34) with no malformed replies, premature stops, loops, or invented tools; one `read_lines` regression still blocks promotion.
+- Evaluation now flags premature stops, invented tools, and looping output, and promotion fails if any of them or general-tool accuracy gets worse.
+- Unknown-tool errors now suggest the real tool, for example `set_app_window_minimized` for an invented `restore_app_window`.
+
 - Added an experimental local Qwen3 device LoRA pipeline, observation-conditioned synthetic data, validation-based checkpoint selection, and read-only base/candidate evaluation. Exact synthetic next-actions improved from 34/100 to 47/100, but regressions prevent default-model promotion.
 
 - Fixed sandboxed TextEdit fixture opening using Launch Services, canonical document paths, bounded document readiness, and cleanup after partial opens. Device reports now retain setup stages and include startup/cleanup time.

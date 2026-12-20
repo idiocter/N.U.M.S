@@ -1,6 +1,58 @@
 # Qwen3 device-control adaptation
 
-## Measured result: experimental, not promoted
+## Version 2 result: 98/100, one promotion blocker
+
+Version 2 changed only the training and validation data (see
+`build_device_data_v2`). The 100 held-out test cases are byte-for-byte the
+same as version 1, so all three reports below are directly comparable.
+
+| Measure | Base | v1 adapter | v2 adapter (run a) |
+| --- | ---: | ---: | ---: |
+| Exact tool and arguments | 34/100 | 47/100 | **98/100** |
+| Tool choice | 54/100 | 54/100 | **100/100** |
+| Device exact actions | 16/72 | 30/72 | **72/72** |
+| General-tool exact actions | 18/28 | 17/28 | **26/28** |
+| Malformed responses | 19 | 3 | **0** |
+| Premature stops | 7 | 35 | **0** |
+| Repeated/looping output | 0 | 22 | **0** |
+| Invented tools | 0 | 0 | **0** |
+
+Behavior flags come from `training.mlx_device annotate` (older reports) or are
+recorded directly by `evaluate`. v2 run a trained 16 layers for 2000 steps;
+the step-1000 checkpoint had the lowest validation loss (0.033) and was frozen
+before test evaluation (adapter SHA-256
+`c0ac14c7527803a36c16988ce150e51816a4ab0277db778b5aa543b7d4cf8216`).
+
+The candidate still **fails promotion** on one case: for "Show lines 40 through
+59" it sent `count: 59` instead of `20`, while the base model was right. The
+other miss (`# Draft` heading) fails for the base model too. Six more line-range
+training examples were added afterwards. That change was prompted by a test
+failure, so a run trained on it is no longer a fully independent measurement
+of `lines-read-01`.
+
+Version 2 data, compared with version 1: eight prompt wordings instead of one,
+two-digit text-area indices outside the test range (11-16), explicit
+"task finished" rows after the final verification, varied recovery errors,
+restore/un-minimize phrasing for `set_app_window_minimized`, authored general
+requests that fill optional arguments, and three rehearsal copies of the general
+seed rows with different offered tools (1,010 train / 115 validation rows).
+Training now stops at each pass boundary (1,010 steps) for review; a later pass
+resumes with `mlx_lm lora --resume-adapter-file`.
+
+```bash
+uv run python -m training.device_adaptation training/private/device-v2-ready --version 2
+PYTHONPATH=src:. training/private/mlx-env/bin/python -m mlx_lm lora \
+  --config training/device_lora_v2.yaml > training/private/device-v2-training.log 2>&1
+```
+
+Selection, evaluation and export follow the version 1 commands below with `v2`
+paths, `--name nums-device-lora-v2`, and [Modelfile.device-v2](Modelfile.device-v2),
+which also caps a reply at 512 tokens. The default NUMS model is unchanged.
+These are still synthetic next-action scores, not live desktop tasks.
+
+## Version 1
+
+### Measured result: experimental, not promoted
 
 The validation-selected step-40 adapter was trained locally and evaluated on all
 100 held-out next-action cases with deterministic MLX generation:
