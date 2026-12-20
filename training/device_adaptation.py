@@ -331,7 +331,7 @@ V2_GENERAL = [
     ("none", "Is it a good idea to keep old log files? Explain briefly without doing anything", {}, "Old logs help with debugging, but they use space and can contain sensitive details."),
     ("none", "Explain the tradeoff of clearing a browser cache; don't change anything", {}, "Clearing the cache frees space and fixes stale pages, but sites load slower at first."),
     ("none", "Just tell me what a symbolic link is", {}, "A symbolic link is a small file that points to another path."),
-    ("none", "Reply with the word ready and nothing else", {}, "Ready."),
+    ("none", "Reply with the word okay and nothing else", {}, "Okay."),
 ]
 
 

@@ -161,3 +161,11 @@ def test_v2_odd_scenarios_use_sorted_history_arguments(tmp_path):
         if int(row["group"][-2:]) % 2:
             assert keys == sorted(keys)
     assert orders == {True, False}
+
+
+def test_v2_general_rows_do_not_echo_device_target_words():
+    from training.device_adaptation import general_v2_rows
+
+    for row in general_v2_rows():
+        answer = row["messages"][-1].get("content") or ""
+        assert "ready" not in answer.lower()
