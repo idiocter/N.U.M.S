@@ -68,6 +68,19 @@ arguments with sorted keys in every odd-numbered scenario, so a retrained
 adapter sees both orders. **Do not use `nums-device:qwen3-lora-v2` for live
 device runs until it is retrained and re-exported.**
 
+### v2 pass 1 on sorted-history data
+
+One pass (1,010 steps) on the sorted-history data. Validation loss fell at
+every check: 1.987, 0.115, 0.061, 0.050, 0.041, **0.036** (step 1010,
+selected). Under MLX it scored **91/100 exact** (92 tool choice), with 8
+premature stops; 7 of those answered "Ready." where the first step should
+inspect the app. The test text ends in "is ready.", and a general no-tool row
+taught "Reply with the word ready" → "Ready.". That row now uses "okay".
+Through Ollama the export scored **68/100 exact** (up from 57): `window`
+is still dropped on many later steps, and some general rows lose or misplace
+arguments, so Ollama's prompt still differs from training in more than
+history key order. Not promoted; the next pass waits for that diagnosis.
+
 The evaluator also had to send earlier tool-call arguments as JSON objects
 (Ollama rejects JSON strings with HTTP 400), and gained `--no-think`.
 
