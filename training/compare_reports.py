@@ -130,6 +130,18 @@ def compare(baseline: dict[str, Any], candidate: dict[str, Any]) -> tuple[bool, 
     if newly_failing:
         reasons.append("new evaluation response errors: " + ", ".join(newly_failing))
 
+    for flag in ("premature_stop", "invented_tool", "repeated_output"):
+        if all(isinstance(row.get("behavior"), list) for row in [*before.values(), *after.values()]):
+            count_before = sum(flag in row["behavior"] for row in before.values())
+            count_after = sum(flag in row["behavior"] for row in after.values())
+            if count_after > count_before:
+                reasons.append(f"{flag.replace('_', ' ')} cases increased ({count_before} -> {count_after})")
+    general = [identifier for identifier in before if not identifier.startswith("device-")]
+    if general and sum(after[i]["arguments_correct"] for i in general) < sum(
+        before[i]["arguments_correct"] for i in general
+    ):
+        reasons.append("general-tool exact accuracy regressed")
+
     per_tool_before: defaultdict[str, int] = defaultdict(int)
     per_tool_after: defaultdict[str, int] = defaultdict(int)
     for identifier, row in before.items():

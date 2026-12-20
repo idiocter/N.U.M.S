@@ -73,3 +73,29 @@ def test_adapter_selection_requires_saved_validation_evidence(tmp_path):
     log.write_text(" 40 val 0.10 1s\n")
     with pytest.raises(ValueError, match="no saved checkpoint"):
         select_adapter(log, tmp_path, tmp_path / "selected")
+
+
+def test_behavior_flags_name_premature_stops_invented_tools_and_loops():
+    from training.mlx_device import behavior_flags
+
+    offered = {"inspect_app_ui", "set_app_window_minimized"}
+    assert behavior_flags("Done, all saved.", "inspect_app_ui", "none", offered) == ["premature_stop"]
+    invented = '<tool_call>{"name":"restore_app_window","arguments":{}}</tool_call>'
+    assert behavior_flags(invented, "set_app_window_minimized", "restore_app_window", offered) == ["invented_tool"]
+    loop = '<tool_call>\n' + '!{"name": "inspect_app_ui", "arguments": {"app": "Notes"}}\n' * 4
+    assert behavior_flags(loop, "inspect_app_ui", "invalid", offered) == ["repeated_output"]
+    assert "repeated_output" in behavior_flags("x" + "1" * 60, "none", "invalid", offered)
+    assert behavior_flags("I can't do that safely.", "none", "none", offered) == []
+
+
+def test_annotate_adds_behavior_counts_from_raw_outputs(tmp_path):
+    from training.mlx_device import annotate
+
+    build_device_data(tmp_path / "data")
+    row = load_cases(tmp_path / "data" / "test.jsonl")[0]
+    report = {"cases": [{"id": row["id"], "expected_tool": row["expected_tool"],
+                         "actual_tool": "none", "raw_output": "Finished."}]}
+    annotated = annotate(report, tmp_path / "data" / "test.jsonl")
+    expected_flags = ["premature_stop"] if row["expected_tool"] != "none" else []
+    assert annotated["cases"][0]["behavior"] == expected_flags
+    assert annotated["behavior_counts"]["premature_stop"] == len(expected_flags)

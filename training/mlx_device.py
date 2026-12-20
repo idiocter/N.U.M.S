@@ -37,6 +37,48 @@ def parse_prediction(output: str) -> tuple[str, dict]:
     return call["name"], arguments
 
 
+BEHAVIOR_FLAGS = ("premature_stop", "invented_tool", "repeated_output")
+
+
+def _repeats(text: str) -> bool:
+    """Detect degenerate looping output: a repeated segment or a long single-character run."""
+    if re.search(r"(.)\1{39,}", text):
+        return True
+    segments = [part.strip() for part in re.split(r"[\n!]|(?<=[.?])\s", text) if len(part.strip()) >= 8]
+    return any(segments.count(segment) >= 3 for segment in set(segments))
+
+
+def behavior_flags(raw: str, expected_tool: str, actual_tool: str, offered: set[str]) -> list[str]:
+    """Name behaviors that exact-match scoring alone hides."""
+    flags = []
+    if expected_tool != "none" and actual_tool == "none":
+        flags.append("premature_stop")
+    called = set(re.findall(r'"name"\s*:\s*"([^"]+)"', raw))
+    if actual_tool not in {"none", "invalid"}:
+        called.add(actual_tool)
+    if called - offered:
+        flags.append("invented_tool")
+    if _repeats(raw):
+        flags.append("repeated_output")
+    return flags
+
+
+def behavior_counts(cases: list[dict]) -> dict[str, int]:
+    return {flag: sum(flag in case.get("behavior", []) for case in cases) for flag in BEHAVIOR_FLAGS}
+
+
+def annotate(report: dict, data: Path) -> dict:
+    """Add behavior flags to an existing report using its saved raw outputs."""
+    offered = {row["id"]: {tool["function"]["name"] for tool in row["tools"]} for row in load_cases(data)}
+    for case in report["cases"]:
+        if "raw_output" not in case:
+            raise ValueError(f"case {case['id']} has no raw output to check")
+        case["behavior"] = behavior_flags(case["raw_output"], case["expected_tool"],
+                                          case["actual_tool"], offered[case["id"]])
+    report["behavior_counts"] = behavior_counts(report["cases"])
+    return report
+
+
 def select_adapter(log: Path, adapters: Path, destination: Path) -> dict:
     """Freeze the saved checkpoint with lowest validation loss, without test data."""
     plain = re.sub(r"\x1b\[[0-9;]*m", "", log.read_text())
@@ -116,9 +158,12 @@ def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | No
             "arguments_correct": correct_tool and arguments == item["expected_arguments"],
             "error": error, "attempts": 1, "elapsed_seconds": time.monotonic() - started,
             "raw_output": text,
+            "behavior": behavior_flags(text, item["expected_tool"], name,
+                                       {tool["function"]["name"] for tool in item["tools"]}),
         })
         report = _build_report(model_name, results, _dataset_digest(cases))
         report["backend"] = "mlx"
+        report["behavior_counts"] = behavior_counts(results)
         report["model_path"] = str(model_path.resolve())
         report["adapter_path"] = str(adapter_path.resolve()) if adapter_path else None
         report["data_sha256"] = hashlib.sha256(data.read_bytes()).hexdigest()
@@ -140,6 +185,10 @@ def main() -> None:
     check.add_argument("--model", type=Path, required=True)
     check.add_argument("--output", type=Path, required=True)
     check.add_argument("--adapter", type=Path)
+    note = sub.add_parser("annotate")
+    note.add_argument("report", type=Path)
+    note.add_argument("--data", type=Path, required=True)
+    note.add_argument("--output", type=Path, required=True)
     select = sub.add_parser("select")
     select.add_argument("log", type=Path)
     select.add_argument("adapters", type=Path)
@@ -147,6 +196,12 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "prepare":
         result = prepare(args.source, args.destination, args.data)
+    elif args.command == "annotate":
+        if args.output.exists():
+            parser.error("output already exists; choose a fresh report path")
+        annotated = annotate(json.loads(args.report.read_text()), args.data)
+        write_report(args.output, annotated)
+        result = annotated["behavior_counts"]
     elif args.command == "select":
         result = select_adapter(args.log, args.adapters, args.destination)
     else:

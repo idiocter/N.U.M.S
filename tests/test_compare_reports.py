@@ -273,3 +273,43 @@ def test_no_improvement_or_choice_regression_is_reported() -> None:
     _, reasons = compare(baseline, candidate)
     assert "full tool and argument accuracy did not improve" in reasons
     assert "t accuracy regressed" in reasons
+
+
+def test_behavior_flag_increase_blocks_candidate() -> None:
+    baseline = {"cases": [
+        {**_case("a", "read_file", False), "behavior": []},
+        {**_case("device-b", "focus_app_window", False), "behavior": ["premature_stop"]},
+    ]}
+    candidate = {"cases": [
+        {**_case("a", "read_file", True), "behavior": ["repeated_output"]},
+        {**_case("device-b", "focus_app_window", False), "behavior": ["premature_stop"]},
+    ]}
+
+    eligible, reasons = compare(baseline, candidate)
+
+    assert not eligible
+    assert reasons == ["repeated output cases increased (0 -> 1)"]
+
+
+def test_behavior_checks_are_skipped_when_a_report_lacks_flags() -> None:
+    baseline = {"cases": [_case("a", "read_file", False)]}
+    candidate = {"cases": [{**_case("a", "read_file", True), "behavior": ["invented_tool"]}]}
+
+    assert compare(baseline, candidate) == (True, [])
+
+
+def test_general_tool_check_compares_subset_totals() -> None:
+    baseline = {"cases": [
+        _case("a", "read_file", True), _case("b", "read_lines", False),
+        _case("device-c", "focus_app_window", False), _case("device-d", "inspect_app_ui", False),
+    ]}
+    candidate = {"cases": [
+        _case("a", "read_file", False), _case("b", "read_lines", True),
+        _case("device-c", "focus_app_window", True), _case("device-d", "inspect_app_ui", True),
+    ]}
+
+    eligible, reasons = compare(baseline, candidate)
+
+    assert not eligible
+    assert "general-tool exact accuracy regressed" not in reasons
+    assert "read_file accuracy regressed" in reasons
