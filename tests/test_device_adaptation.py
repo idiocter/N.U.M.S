@@ -99,3 +99,48 @@ def test_annotate_adds_behavior_counts_from_raw_outputs(tmp_path):
     expected_flags = ["premature_stop"] if row["expected_tool"] != "none" else []
     assert annotated["cases"][0]["behavior"] == expected_flags
     assert annotated["behavior_counts"]["premature_stop"] == len(expected_flags)
+
+
+def test_v2_keeps_the_v1_test_split_byte_for_byte(tmp_path):
+    from training.device_adaptation import build_device_data_v2
+
+    build_device_data(tmp_path / "v1")
+    counts = build_device_data_v2(tmp_path / "v2")
+    assert (tmp_path / "v1" / "test.jsonl").read_bytes() == (tmp_path / "v2" / "test.jsonl").read_bytes()
+    assert counts["train"] > 900
+    build_device_data_v2(tmp_path / "again")
+    for split in ("train", "valid"):
+        assert (tmp_path / "v2" / f"{split}.jsonl").read_bytes() == (tmp_path / "again" / f"{split}.jsonl").read_bytes()
+    prompts = {}
+    for split in ("train", "valid", "test"):
+        for row in load_cases(tmp_path / "v2" / f"{split}.jsonl"):
+            user = next(m["content"] for m in row["messages"] if m["role"] == "user")
+            if split == "test":
+                assert user not in prompts, row["id"]
+            else:
+                prompts[user] = split
+
+
+def test_v2_scenarios_avoid_test_indices_and_teach_when_to_stop():
+    from training.device_adaptation import scenario_v2
+
+    for split, count in (("train", 48), ("valid", 6)):
+        for number in range(count):
+            rows = {row["id"].removeprefix(f"device2-{split}-{number:02d}-"): row
+                    for row in scenario_v2(split, number)}
+            assert int(rows["replace"]["expected_arguments"]["index"]) not in range(11, 17)
+            for stage in ("done", "window-done"):
+                assert rows[stage]["expected_tool"] == "none"
+                previous = rows[stage]["messages"][-3]["tool_calls"][0]["function"]["name"]
+                assert previous == "inspect_app_ui"
+
+
+def test_v2_general_rows_teach_restore_and_optional_arguments():
+    from training.device_adaptation import general_v2_rows
+
+    rows = general_v2_rows()
+    restore = [row for row in rows if "Restore" in row["messages"][0]["content"] or "back from the Dock" in row["messages"][0]["content"]]
+    assert restore and all(row["expected_tool"] == "set_app_window_minimized"
+                           and row["expected_arguments"]["state"] == "off" for row in restore)
+    reads = [row for row in rows if row["expected_tool"] == "read_lines"]
+    assert all({"start_line", "count"} <= row["expected_arguments"].keys() for row in reads)
