@@ -15,7 +15,7 @@ import shutil
 import time
 from pathlib import Path
 
-from training.evaluate import _build_report, _dataset_digest, load_cases, write_report
+from training.evaluate import _build_report, _dataset_digest, load_cases, ollama_format, write_report
 
 
 def parse_prediction(output: str) -> tuple[str, dict]:
@@ -100,7 +100,21 @@ def select_adapter(log: Path, adapters: Path, destination: Path) -> dict:
     return selection
 
 
-def prepare(source: Path, destination: Path, data: Path) -> dict:
+THINK_OFF = "{% set enable_thinking = false %}"
+TOOL_LINE = "{{- tool | tojson }}"
+OLLAMA_TOOL_LINE = """{{- '{"type": "function", "function": ' + (tool.function | tojson(separators=(',', ':'))) + '}' }}"""
+
+
+def device_template(template: str, ollama: bool = False) -> str:
+    """Disable thinking and optionally write tools as Modelfile.device-v2 does."""
+    if ollama:
+        if template.count(TOOL_LINE) != 1:
+            raise ValueError("chat template has no single tool line to replace")
+        template = template.replace(TOOL_LINE, OLLAMA_TOOL_LINE)
+    return template if template.startswith(THINK_OFF) else THINK_OFF + template
+
+
+def prepare(source: Path, destination: Path, data: Path, ollama: bool = False) -> dict:
     from transformers import AutoTokenizer
 
     destination.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -112,7 +126,7 @@ def prepare(source: Path, destination: Path, data: Path) -> dict:
     config_path = destination / "tokenizer_config.json"
     config = json.loads(config_path.read_text())
     # Match NUMS harness think=false. Never modify shared Hugging Face cache files.
-    config["chat_template"] = "{% set enable_thinking = false %}" + config["chat_template"]
+    config["chat_template"] = device_template(config["chat_template"], ollama)
     config_path.write_text(json.dumps(config, indent=2) + "\n")
     tokenizer = AutoTokenizer.from_pretrained(destination, trust_remote_code=False)
     stats = {}
@@ -130,7 +144,7 @@ def prepare(source: Path, destination: Path, data: Path) -> dict:
 
 
 def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | None,
-             name: str | None = None) -> dict:
+             name: str | None = None, ollama: bool = False) -> dict:
     from mlx_lm import generate, load
     from mlx_lm.sample_utils import make_sampler
     import mlx.core as mx
@@ -141,7 +155,10 @@ def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | No
     results = []
     for item in cases:
         started = time.monotonic()
-        prompt = tokenizer.apply_chat_template(item["messages"][:-1], tools=item["tools"],
+        messages, tools = item["messages"][:-1], item["tools"]
+        if ollama:
+            messages, tools = ollama_format(messages, tools)
+        prompt = tokenizer.apply_chat_template(messages, tools=tools,
                                                add_generation_prompt=True, tokenize=False)
         text = generate(model, tokenizer, prompt=prompt, max_tokens=384,
                         sampler=make_sampler(temp=0), verbose=False)
@@ -164,6 +181,7 @@ def evaluate(data: Path, model_path: Path, output: Path, adapter_path: Path | No
         })
         report = _build_report(model_name, results, _dataset_digest(cases))
         report["backend"] = "mlx"
+        report["ollama_format"] = ollama
         report["behavior_counts"] = behavior_counts(results)
         report["model_path"] = str(model_path.resolve())
         report["adapter_path"] = str(adapter_path.resolve()) if adapter_path else None
@@ -181,12 +199,14 @@ def main() -> None:
     prep.add_argument("source", type=Path)
     prep.add_argument("destination", type=Path)
     prep.add_argument("--data", type=Path, required=True)
+    prep.add_argument("--ollama-format", action="store_true", help="Write tools as Ollama does")
     check = sub.add_parser("evaluate")
     check.add_argument("data", type=Path)
     check.add_argument("--model", type=Path, required=True)
     check.add_argument("--output", type=Path, required=True)
     check.add_argument("--adapter", type=Path)
     check.add_argument("--name", help="Model name recorded in the report")
+    check.add_argument("--ollama-format", action="store_true", help="Lay out prompts as Ollama does")
     note = sub.add_parser("annotate")
     note.add_argument("report", type=Path)
     note.add_argument("--data", type=Path, required=True)
@@ -197,7 +217,7 @@ def main() -> None:
     select.add_argument("destination", type=Path)
     args = parser.parse_args()
     if args.command == "prepare":
-        result = prepare(args.source, args.destination, args.data)
+        result = prepare(args.source, args.destination, args.data, args.ollama_format)
     elif args.command == "annotate":
         if args.output.exists():
             parser.error("output already exists; choose a fresh report path")
@@ -209,7 +229,7 @@ def main() -> None:
     else:
         if args.output.exists():
             parser.error("output already exists; choose a fresh evaluation path")
-        result = evaluate(args.data, args.model, args.output, args.adapter, args.name)
+        result = evaluate(args.data, args.model, args.output, args.adapter, args.name, args.ollama_format)
     print(json.dumps(result, indent=2))
 
 

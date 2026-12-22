@@ -53,6 +53,34 @@ def _ollama_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return converted
 
 
+def ollama_format(messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> tuple[list, list]:
+    """Reorder tools and tool calls the way Ollama serializes them into a prompt.
+
+    Ollama sorts argument and property names, writes compact JSON, puts `required`
+    before `properties`, and drops fields its tool type does not hold.
+    """
+    converted = []
+    for message in _ollama_messages(messages):
+        if message.get("tool_calls"):
+            message = {**message, "tool_calls": [
+                {**call, "function": {**call["function"], "arguments": json.dumps(
+                    call["function"]["arguments"], ensure_ascii=False, sort_keys=True, separators=(",", ":"))}}
+                for call in message["tool_calls"]
+            ]}
+        converted.append(message)
+    offered = []
+    for tool in tools:
+        function = tool["function"]
+        schema = function["parameters"]
+        parameters: dict[str, Any] = {"type": schema["type"]}
+        if schema.get("required"):
+            parameters["required"] = schema["required"]
+        parameters["properties"] = dict(sorted(schema.get("properties", {}).items()))
+        offered.append({"type": "function", "function": {
+            "name": function["name"], "description": function["description"], "parameters": parameters}})
+    return converted, offered
+
+
 def _dataset_digest(cases: list[dict[str, Any]]) -> str:
     identities = sorted(
         (item["id"], item.get("case_fingerprint") or _case_fingerprint(item))

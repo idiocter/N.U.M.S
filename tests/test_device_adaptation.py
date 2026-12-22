@@ -146,21 +146,43 @@ def test_v2_general_rows_teach_restore_and_optional_arguments():
     assert all({"start_line", "count"} <= row["expected_arguments"].keys() for row in reads)
 
 
-def test_v2_odd_scenarios_use_sorted_history_arguments(tmp_path):
+def test_v2_training_rows_use_ollama_layout(tmp_path):
     from training.device_adaptation import build_device_data_v2
 
     build_device_data_v2(tmp_path / "v2")
-    orders = set()
-    for row in load_cases(tmp_path / "v2" / "train.jsonl"):
-        if not row["id"].startswith("device2-train-") or not row["id"].endswith("-restore"):
-            continue
-        history = [json.loads(call["function"]["arguments"])
-                   for message in row["messages"][:-1] for call in message.get("tool_calls", [])]
-        keys = list(history[-1])
-        orders.add(keys == sorted(keys))
-        if int(row["group"][-2:]) % 2:
-            assert keys == sorted(keys)
-    assert orders == {True, False}
+    for split in ("train", "valid"):
+        for row in load_cases(tmp_path / "v2" / f"{split}.jsonl"):
+            for message in row["messages"]:
+                for call in message.get("tool_calls", []):
+                    text = call["function"]["arguments"]
+                    assert text == json.dumps(json.loads(text), ensure_ascii=False, sort_keys=True,
+                                              separators=(",", ":"))
+            for tool in row["tools"]:
+                parameters = tool["function"]["parameters"]
+                assert "additionalProperties" not in parameters
+                assert list(parameters["properties"]) == sorted(parameters["properties"])
+                assert parameters.get("required") != []
+
+
+def test_device_template_writes_compact_tools_once():
+    import pytest
+    from training.mlx_device import OLLAMA_TOOL_LINE, THINK_OFF, TOOL_LINE, device_template
+
+    plain = device_template("a" + TOOL_LINE)
+    assert plain == THINK_OFF + "a" + TOOL_LINE
+    assert device_template(plain, ollama=True) == THINK_OFF + "a" + OLLAMA_TOOL_LINE
+    with pytest.raises(ValueError, match="tool line"):
+        device_template("no tools", ollama=True)
+
+
+def test_v2_modelfile_renders_tools_as_json():
+    from pathlib import Path
+
+    text = (Path(__file__).parents[1] / "training" / "Modelfile.device-v2").read_text()
+    template = text.split('TEMPLATE """')[1]
+    assert "{{ json .Function }}" in template
+    assert "{{ .Function }}" not in template
+    assert "{{ json .Function.Arguments }}" in template
 
 
 def test_v2_general_rows_do_not_echo_device_target_words():

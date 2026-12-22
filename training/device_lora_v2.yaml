@@ -1,7 +1,7 @@
 # Experimental local adaptation, version 2. Generated inputs and weights remain private.
 # One pass over the 1,010 training rows. Runs stop at each pass boundary for review;
 # later passes resume with --resume-adapter-file.
-model: training/private/qwen3-device-base
+model: training/private/qwen3-device-base-ollama
 data: training/private/device-v2-ready
 adapter_path: training/adapters/device-v2
 train: true

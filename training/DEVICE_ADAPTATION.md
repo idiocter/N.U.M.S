@@ -41,6 +41,9 @@ resumes with `mlx_lm lora --resume-adapter-file`.
 
 ```bash
 uv run python -m training.device_adaptation training/private/device-v2-ready --version 2
+PYTHONPATH=src:. training/private/mlx-env/bin/python -m training.mlx_device prepare \
+  training/private/qwen3-device-base training/private/qwen3-device-base-ollama \
+  --data training/private/device-v2-ready --ollama-format
 PYTHONPATH=src:. training/private/mlx-env/bin/python -m mlx_lm lora \
   --config training/device_lora_v2.yaml > training/private/device-v2-training.log 2>&1
 ```
@@ -57,7 +60,7 @@ The run-a adapter is installed as **`nums-device:qwen3-lora-v2`** (Q8_0 GGUF,
 on the same 100 cases (`training.evaluate --no-think`) it scored **98/100 tool
 choice but only 57/100 exact**: it usually left out `window` after a few steps.
 
-Cause: Ollama re-serializes the arguments of earlier tool calls with **sorted
+Partial cause (see "Ollama prompt parity" for the main one): Ollama re-serializes the arguments of earlier tool calls with **sorted
 keys** (`app, state, window`), while training history kept schema order
 (`app, window, state`). Sending the identical history as text in schema order
 restores `window`; sorting that text reproduces the omission. The GGUF weights
@@ -65,7 +68,7 @@ are fine: the exact training prompt sent with `raw` generation is correct.
 Custom templates cannot reorder keys, and the embedded Jinja template is
 rejected when tools are passed. The v2 builder therefore now renders history
 arguments with sorted keys in every odd-numbered scenario, so a retrained
-adapter sees both orders. **Do not use `nums-device:qwen3-lora-v2` for live
+adapter sees both orders (since replaced by full parity). **Do not use `nums-device:qwen3-lora-v2` for live
 device runs until it is retrained and re-exported.**
 
 ### v2 pass 1 on sorted-history data
@@ -73,13 +76,34 @@ device runs until it is retrained and re-exported.**
 One pass (1,010 steps) on the sorted-history data. Validation loss fell at
 every check: 1.987, 0.115, 0.061, 0.050, 0.041, **0.036** (step 1010,
 selected). Under MLX it scored **91/100 exact** (92 tool choice), with 8
-premature stops; 7 of those answered "Ready." where the first step should
+premature stops; all 8 answered "Ready.", six of them where the first step should
 inspect the app. The test text ends in "is ready.", and a general no-tool row
 taught "Reply with the word ready" → "Ready.". That row now uses "okay".
 Through Ollama the export scored **68/100 exact** (up from 57): `window`
 is still dropped on many later steps, and some general rows lose or misplace
 arguments, so Ollama's prompt still differs from training in more than
-history key order. Not promoted; the next pass waits for that diagnosis.
+history key order. Not promoted.
+
+### Ollama prompt parity
+
+Comparing rendered prompts (`_debug_render_only` on `/api/chat`) showed that the
+Modelfile printed tools with `{{ .Function }}`, which produces a raw Go struct
+(`{resize_app_window Resize one ... {object <nil> <nil> ...`) rather than JSON.
+It also added stray newlines and dropped tool calls that came with text.
+With the corrected template, the same pass-1 weights score **79/100 exact**
+(94 tool choice) through Ollama, up from 68.
+
+Of the remaining misses, 12 were cases MLX got right. Substituting the
+training-format tool list into Ollama's prompt fixed 12 of 12; substituting
+only the history arguments fixed 6. The weights and conversion are therefore
+not the cause. Ollama always sorts property and argument names, compacts the
+JSON, moves `required` first, and drops `additionalProperties`, which a
+template cannot undo. Training rows now use that layout (`ollama_format`), and
+`prepare --ollama-format` makes a base copy whose chat template writes tools
+the same way. Rendered prompts are character-identical to Ollama's for all
+1,225 train, validation and test rows. No adapter has been trained on this
+layout yet. The held-out file itself is unchanged; pass `--ollama-format` to
+`training.mlx_device evaluate` to lay its prompts out this way.
 
 The evaluator also had to send earlier tool-call arguments as JSON objects
 (Ollama rejects JSON strings with HTTP 400), and gained `--no-think`.

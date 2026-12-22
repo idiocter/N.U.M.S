@@ -16,7 +16,7 @@ from pathlib import Path
 
 from nums.tools import TOOL_SCHEMAS, validate_tool_arguments
 from training.build_dataset import build
-from training.evaluate import _case_fingerprint, load_cases
+from training.evaluate import _case_fingerprint, load_cases, ollama_format
 
 
 TOOLS = {tool["function"]["name"]: tool for tool in TOOL_SCHEMAS}
@@ -354,13 +354,10 @@ def general_v2_rows() -> list[dict]:
     return rows
 
 
-def _sort_history_arguments(row: dict) -> dict:
-    """Render earlier tool-call arguments with sorted keys, as Ollama does for chat history."""
+def _ollama_row(row: dict) -> dict:
+    """Store a training row in the exact tool and argument layout Ollama sends at runtime."""
     result = copy.deepcopy(row)
-    for message in result["messages"][:-1]:
-        for call in message.get("tool_calls", []):
-            arguments = json.loads(call["function"]["arguments"])
-            call["function"]["arguments"] = json.dumps(dict(sorted(arguments.items())))
+    result["messages"], result["tools"] = ollama_format(result["messages"], result["tools"])
     result["case_fingerprint"] = _case_fingerprint(result)
     return result
 
@@ -385,9 +382,6 @@ def build_device_data_v2(destination: Path) -> dict[str, int]:
     manifest: dict = {"version": 2, "source": "synthetic-v2", "splits": {}}
     for split, count, copies in (("train", 48, 3), ("valid", 6, 1), ("test", 6, 1)):
         rows = [row for n in range(count) for row in scenario_v2(split, n)]
-        if split != "test":
-            # Ollama re-serializes history arguments with sorted keys; teach both orders.
-            rows = [_sort_history_arguments(row) if int(row["group"][-2:]) % 2 else row for row in rows]
         for line in (destination / "general" / f"{split}.jsonl").read_text().splitlines():
             row = json.loads(line)
             for message in row["messages"]:
@@ -405,6 +399,8 @@ def build_device_data_v2(destination: Path) -> dict[str, int]:
                 rows.extend(_rehearse(row, n) for n in range(copies))
         if split == "train":
             rows.extend(_rehearse(row, n) for row in general_v2_rows() for n in range(2))
+        if split != "test":
+            rows = [_ollama_row(row) for row in rows]
         rows.sort(key=lambda row: hashlib.sha256(row["id"].encode()).hexdigest())
         path = destination / f"{split}.jsonl"
         with path.open("x", encoding="utf-8") as handle:

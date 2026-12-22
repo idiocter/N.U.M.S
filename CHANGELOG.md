@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added version 2 device training data (varied wording, finished-task rows, restore phrasing, optional-argument examples) with an unchanged held-out set. The v2 adapter scored 98/100 exact (v1: 47, base: 34) with no malformed replies, premature stops, loops, or invented tools; one `read_lines` regression still blocks promotion.
+- Fixed the v2 device Modelfile, which sent tools to the model as raw Go structs instead of JSON, and matched v2 training prompts exactly to the prompts Ollama builds.
 - Evaluation now flags premature stops, invented tools, and looping output, and promotion fails if any of them or general-tool accuracy gets worse.
 - Unknown-tool errors now suggest the real tool, for example `set_app_window_minimized` for an invented `restore_app_window`.
 
